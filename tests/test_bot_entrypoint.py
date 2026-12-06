@@ -1,5 +1,6 @@
 import unittest
 import os
+from io import StringIO
 from tempfile import TemporaryDirectory
 from decimal import Decimal
 from types import SimpleNamespace
@@ -9,6 +10,54 @@ import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_builtin_demo_config_applies_limits_without_extra_env(self):
+        from ath.demo.config import DemoConfig
+
+        with patch.dict(os.environ, {}, clear=True):
+            config = DemoConfig.load()
+        self.assertEqual(config.symbols, {"BTCUSDT", "ETHUSDT"})
+        self.assertEqual(config.max_notional, "100")
+        self.assertEqual((config.order_limit_10s, config.order_limit_1m), (1, 4))
+
+    async def test_railway_volume_keeps_existing_database_and_explicit_override(self):
+        from pathlib import Path
+
+        with TemporaryDirectory() as root, patch.dict(os.environ, {"RAILWAY_VOLUME_MOUNT_PATH": root}, clear=True):
+            with patch.object(Path, "exists", return_value=False):
+                self.assertEqual(bot.demo_state_directory(None), Path(root) / "demo")
+            with patch.object(Path, "exists", return_value=True):
+                self.assertEqual(bot.demo_state_directory(None), Path(".ath-demo"))
+            with patch.dict(os.environ, {"ATH_DEMO_STATE": "existing-state"}):
+                self.assertEqual(bot.demo_state_directory(None), Path("existing-state"))
+
+    async def test_explicit_testnet_starts_demo_execution_with_env_only(self):
+        from pathlib import Path
+        from ath.demo.config import DemoConfig
+
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "testnet", "TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
+                                    }, clear=True), \
+             patch("sys.argv", ["bot.py"]), patch("ath.demo.telegram.run") as run:
+            bot.main()
+            self.assertEqual(DemoConfig.load().max_notional, "100")
+        config, monitor, state = run.call_args.args
+        self.assertIsNone(config)
+        self.assertEqual(monitor.name, "monitor-demo-research.json")
+        self.assertTrue(monitor.is_file())
+        self.assertEqual(state, Path(".ath-demo"))
+
+    async def test_demo_execution_rejects_invalid_limit_override(self):
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
+                                    "ATH_DEMO_MAX_NOTIONAL": "0",
+                                    "TELEGRAM_OWNER_USER_ID": "123", "TELEGRAM_OWNER_CHAT_ID": "123"}, clear=True), \
+             patch("sys.argv", ["bot.py"]), \
+             patch.object(bot.Application, "builder") as builder, \
+             patch("sys.stderr", new_callable=StringIO) as stderr:
+            with self.assertRaises(SystemExit) as exit_info:
+                bot.main()
+            self.assertEqual(exit_info.exception.code, 2)
+        self.assertIn("Invalid Demo limits", stderr.getvalue())
+        builder.assert_not_called()
+
     async def test_monitoring_env_boolean_and_demo_source_isolation(self):
         from ath.demo.adapter import DemoSource
         from ath.live.store import Store
@@ -41,7 +90,7 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
         builder.token.return_value = builder
         builder.post_init.return_value = builder
         builder.build.return_value = app
-        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "ATH_MONITORING": "true",
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "ATH_DEMO_READ_ONLY": "true", "ATH_MONITORING": "true",
                  "TELEGRAM_DEMO_BOT_TOKEN": "demo-token", "TELEGRAM_OWNER_USER_ID": "123",
                  "TELEGRAM_OWNER_CHAT_ID": "123"}, clear=True), \
              patch("sys.argv", ["bot.py"]), \
@@ -64,7 +113,7 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
         builder.token.return_value = builder
         builder.post_init.return_value = builder
         builder.build.return_value = app
-        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "ATH_DEMO_READ_ONLY": "true", "TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
                                     "TELEGRAM_OWNER_USER_ID": "123", "TELEGRAM_OWNER_CHAT_ID": "123"}, clear=True), \
              patch("sys.argv", ["bot.py"]), \
              patch.object(bot.Application, "builder", return_value=builder), \

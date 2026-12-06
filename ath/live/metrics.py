@@ -62,10 +62,19 @@ def market_metrics(candles, windows, min_candles):
     }
 
 
+def giveback_metrics(position, config):
+    pnl, mfe = number(position["row"]["pnl"]), number(position["mfe"])
+    minimum = optional(config.thresholds.get("mfe_min"))
+    return {
+        "giveback": (mfe - pnl) / mfe if mfe > 0 else None,
+        "giveback_state": ("UNKNOWN" if minimum is None else
+                           "ARMED" if mfe > 0 and mfe >= minimum else "NOT_ARMED"),
+    }
+
+
 def evaluate(position, snapshot, config):
     row = position["row"]
-    pnl, mfe = number(row["pnl"]), number(position["mfe"])
-    minimum = optional(config.thresholds.get("mfe_min"))
+    pnl = number(row["pnl"])
     risk = optional(position["risk"])
     cover, ratio, stop = coverage(row, snapshot.get("orders"))
     candles = snapshot.get("candles", {}).get(row["symbol"], [])
@@ -76,9 +85,8 @@ def evaluate(position, snapshot, config):
     direction = 1 if row["side"] == "LONG" else -1
     return {
         "coverage": cover, "coverage_ratio": ratio,
-        "mae": number(position["mae"]), "mfe": mfe,
-        "giveback": (mfe - pnl) / mfe if minimum and mfe >= minimum else None,
-        "giveback_state": "UNKNOWN" if minimum is None else "ARMED" if mfe >= minimum else "NOT_ARMED",
+        "mae": number(position["mae"]), "mfe": number(position["mfe"]),
+        **giveback_metrics(position, config),
         "r": pnl / risk if risk and risk > 0 else None,
         "atr": market["atr"] if market else None,
         "atr_distance": direction * (mark - trigger) / market["atr"]

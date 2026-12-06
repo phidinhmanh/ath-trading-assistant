@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import json
+import os
 import re
 
 from ath.live.metrics import number
@@ -14,12 +15,26 @@ class DemoConfig:
     order_limit_1m: int
 
     @classmethod
-    def load(cls, path):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.get("owner_has_demo_ui") is not True:
-            raise ValueError("Confirm owner_has_demo_ui in Demo configuration")
-        if data.get("owner_verified_demo_alerts") is not True:
-            raise ValueError("Verify the Demo bot notification channel before enabling trading")
+    def load(cls, path=None):
+        raw = path.read_text(encoding="utf-8") if path is not None else os.getenv("ATH_DEMO_CONFIG_JSON")
+        if path is not None or raw:
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                raise ValueError("Invalid Demo configuration JSON") from None
+            if not isinstance(data, dict) or data.get("owner_has_demo_ui") is not True:
+                raise ValueError("Confirm owner_has_demo_ui in Demo configuration")
+            if data.get("owner_verified_demo_alerts") is not True:
+                raise ValueError("Verify the Demo bot notification channel before enabling trading")
+        else:
+            data = {
+                "symbols": [symbol.strip().upper() for symbol in
+                            os.getenv("ATH_DEMO_SYMBOLS", "BTCUSDT,ETHUSDT").split(",")],
+                "max_notional": os.getenv("ATH_DEMO_MAX_NOTIONAL", "").strip() or "100",
+                "max_market_price_drift_bps": "25",
+                "order_limit_10s": 1,
+                "order_limit_1m": 4,
+            }
         symbols = data.get("symbols")
         if not isinstance(symbols, list) or not symbols or any(
             not isinstance(s, str) or not re.fullmatch(r"[A-Z0-9]{1,20}", s) for s in symbols

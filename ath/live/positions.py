@@ -7,10 +7,19 @@ def key(symbol, side):
     return f"{symbol}:{side}"
 
 
-def new_position(row, now, ident, opened=None):
-    return dict(id=ident, symbol=row["symbol"], side=row["side"], observed=now, opened=opened,
-                adopted=False, segment=1, risk=None, mae=row["pnl"], mfe=row["pnl"],
-                lifetime_mae=row["pnl"], lifetime_mfe=row["pnl"], quality="VALID", row=row)
+def start_segment(position, now, reason, *, sample_at):
+    pnl = position["row"]["pnl"]
+    position.update(segment=position.get("segment", 0) + 1, mae=pnl, mfe=pnl,
+                    mae_at=sample_at, mfe_at=sample_at,
+                    segment_started_at=now, last_reset_at=now, reset_reason=reason)
+    return position
+
+
+def new_position(row, now, ident, opened=None, *, reason="FIRST_OBSERVATION"):
+    position = dict(id=ident, symbol=row["symbol"], side=row["side"], observed=now, opened=opened,
+                    adopted=False, risk=None, last_observation_at=now,
+                    lifetime_mae=row["pnl"], lifetime_mfe=row["pnl"], quality="VALID", row=row)
+    return start_segment(position, now, reason, sample_at=now)
 
 
 def fill_transitions(old, new, fills):
@@ -75,18 +84,24 @@ def reconcile(previous, snapshot, next_id):
             archived.append(dict(old, closed_observed=now))
             if current is not None:
                 next_id += 1
-                active[key(symbol, current["side"])] = new_position(current, now, next_id, changes[1])
+                active[key(symbol, current["side"])] = new_position(
+                    current, now, next_id, changes[1], reason="LIFECYCLE_REOPENED")
         elif changes is None:
             active[ident] = dict(old, quality="UNRESOLVED", latest=current)
         else:
-            current_state = dict(old, row=current, quality="VALID")
+            current_state = dict(old, row=current, quality="VALID", last_observation_at=now)
             current_state.pop("latest", None)
             pnl = number(current["pnl"])
             if changes[2] or number(current["quantity"]) != number(old["row"]["quantity"]):
-                current_state.update(segment=old["segment"] + 1, risk=None, mae=str(pnl), mfe=str(pnl))
+                reason = ("QUANTITY_CHANGED" if number(current["quantity"]) != number(old["row"]["quantity"])
+                          else "FILLS_CHANGED_EXPOSURE")
+                start_segment(current_state, now, reason, sample_at=now)
+                current_state["risk"] = None
             else:
-                current_state.update(mae=str(min(number(old["mae"]), pnl)),
-                                     mfe=str(max(number(old["mfe"]), pnl)))
+                if pnl < number(old["mae"]):
+                    current_state.update(mae=str(pnl), mae_at=now)
+                if pnl > number(old["mfe"]):
+                    current_state.update(mfe=str(pnl), mfe_at=now)
             current_state.update(lifetime_mae=str(min(number(old["lifetime_mae"]), pnl)),
                                  lifetime_mfe=str(max(number(old["lifetime_mfe"]), pnl)))
             active[ident] = current_state

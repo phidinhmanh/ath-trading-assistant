@@ -34,7 +34,8 @@ def position_findings(position, snapshot, config, previous):
     for kind, value, limit, low in (
         ("Loss", values["r"], -optional(t["loss_r"]) if "loss_r" in t else None, True),
         ("Stop", values["atr_distance"], optional(t.get("stop_atr")), True),
-        ("Profit", values["giveback"], optional(t.get("giveback")), False),
+        ("Profit", values["giveback"] if values["giveback_state"] == "ARMED" else None,
+         optional(t.get("giveback")), False),
     ):
         severity = compare(value, limit, previous.get(kind), config, low=low)
         reason = kind.upper() + ("_THRESHOLD" if severity else "_UNKNOWN")

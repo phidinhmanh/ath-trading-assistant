@@ -4,9 +4,9 @@ import threading
 import logging
 
 from .alerts import acknowledge, decide, enqueue
-from .metrics import number, evaluate
+from .metrics import number, evaluate, giveback_metrics
 from .overnight import sleep_period
-from .positions import key, reconcile
+from .positions import key, reconcile, start_segment
 from .risk import LEVELS, account_findings, finding, position_findings
 from .store import Store
 
@@ -208,8 +208,13 @@ class Monitor:
             if amount is not None:
                 old = position["risk"]
                 if old is not None and number(old) != amount:
-                    position.update(segment=position["segment"] + 1,
-                                    mae=position["row"]["pnl"], mfe=position["row"]["pnl"])
+                    sample_at = position.get("last_observation_at", position["row"].get("anchor"))
+                    start_segment(position, now, "INITIAL_RISK_CHANGED", sample_at=sample_at)
+                    values = giveback_metrics(position, self.config)
+                    position.setdefault("metrics", {}).update({
+                        name: str(value) if hasattr(value, "is_finite") else value
+                        for name, value in values.items()
+                    })
                 position["risk"] = str(amount.normalize())
             Store.write(db, "positions", positions)
             Store.decision(db, now, dict(action=action, owner=owner, id=position["id"],

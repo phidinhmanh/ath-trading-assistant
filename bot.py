@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import logging
 from decimal import Decimal
+from pathlib import Path
 import ccxt
 from telegram import Update
 from telegram.error import Conflict
@@ -221,8 +222,10 @@ def resolve_environment(environment, *, portfolio_margin=False, demo_trading=Fal
         os.getenv("ATH_ENVIRONMENT", "demo")
     )
     selected = selected.strip().lower()
+    if selected == "testnet":
+        selected = "demo"
     if selected not in {"demo", "live"}:
-        raise ValueError("ATH_ENVIRONMENT must be demo or live")
+        raise ValueError("ATH_ENVIRONMENT must be demo (testnet) or live")
     if (selected == "live" and demo_trading) or (selected == "demo" and portfolio_margin):
         raise ValueError("Environment conflicts with the selected execution mode")
     return selected
@@ -245,6 +248,22 @@ def env_bool(name, default=False):
     if value.strip().lower() not in {"true", "false"}:
         raise ValueError(f"{name} must be true or false")
     return value.strip().lower() == "true"
+
+
+def demo_state_directory(cli_path):
+    if cli_path is not None:
+        return cli_path
+    configured = os.getenv("ATH_DEMO_STATE", "").strip()
+    if configured:
+        return Path(configured)
+    legacy = Path(".ath-demo")
+    mount = os.getenv("RAILWAY_VOLUME_MOUNT_PATH", "").strip()
+    if not mount or not Path(mount).is_absolute():
+        return legacy
+    if (legacy / "monitor.sqlite").exists():
+        logger.warning("Using the existing .ath-demo database; set ATH_DEMO_STATE after migrating it to the volume.")
+        return legacy
+    return Path(mount) / "demo"
 
 
 def create_read_monitor(environment, state, config_path, chat):
@@ -288,24 +307,32 @@ def create_read_monitor(environment, state, config_path, chat):
 def main():
     global client
     parser = argparse.ArgumentParser(description="Owner-only Binance position queries")
-    parser.add_argument("--environment", choices=("demo", "live"),
+    parser.add_argument("--environment", choices=("demo", "testnet", "live"),
                         help="Binance environment (default: ATH_ENVIRONMENT or demo)")
     parser.add_argument("--portfolio-margin", action="store_true",
                         help="Read Live USD-M positions from Binance Portfolio Margin")
-    from pathlib import Path
     parser.add_argument("--monitor", action="store_true", help="Enable read-only Monitoring")
     parser.add_argument("--monitor-state", type=Path)
     parser.add_argument("--monitor-config", type=Path)
     parser.add_argument("--demo-trading", action="store_true", help="Enable manual Demo execution")
     parser.add_argument("--demo-config", type=Path)
-    parser.add_argument("--demo-state", type=Path, default=Path(".ath-demo"))
+    parser.add_argument("--demo-state", type=Path)
     args = parser.parse_args()
     try:
         environment = resolve_environment(args.environment,
                                           portfolio_margin=args.portfolio_margin,
                                           demo_trading=args.demo_trading)
+        explicit_environment = args.environment or os.getenv("ATH_ENVIRONMENT")
+        demo_read_only = environment == "demo" and env_bool("ATH_DEMO_READ_ONLY")
+        if args.demo_trading and (demo_read_only or args.monitor
+                                  or (os.getenv("ATH_ENVIRONMENT", "").strip().lower() == "live"
+                                      and args.environment is None)):
+            raise ValueError("Demo trading conflicts with the selected read-only mode")
+        demo_trading = args.demo_trading or (
+            environment == "demo" and bool(explicit_environment) and not demo_read_only and not args.monitor
+        )
         telegram_token = telegram_token_for(environment)
-        monitor_enabled = args.monitor or env_bool("ATH_MONITORING")
+        monitor_enabled = not demo_trading and (args.monitor or env_bool("ATH_MONITORING"))
         if args.monitor_config is None and os.getenv("ATH_MONITOR_CONFIG"):
             args.monitor_config = Path(os.environ["ATH_MONITOR_CONFIG"])
         args.monitor_state = args.monitor_state or Path(os.getenv("ATH_MONITOR_STATE") or
@@ -315,9 +342,11 @@ def main():
     args.portfolio_margin = environment == "live"
     if environment == "live" and (not BINANCE_MAINNET_API_KEY or not BINANCE_MAINNET_API_SECRET):
         parser.error("Live requires both Live API credentials; Demo fallback is disabled")
-    if args.demo_trading:
-        if args.monitor or args.portfolio_margin or not args.demo_config or not args.monitor_config:
-            parser.error("Demo trading requires --demo-config and --monitor-config, without Live flags")
+    if demo_trading:
+        if args.demo_config is None and os.getenv("ATH_DEMO_CONFIG"):
+            args.demo_config = Path(os.environ["ATH_DEMO_CONFIG"])
+        args.monitor_config = args.monitor_config or Path(__file__).resolve().with_name("config") / "monitor-demo-research.json"
+        args.demo_state = demo_state_directory(args.demo_state)
         from ath.demo.telegram import run
         try:
             run(args.demo_config, args.monitor_config, args.demo_state)

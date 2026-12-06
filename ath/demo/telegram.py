@@ -83,7 +83,7 @@ class DemoMonitoring(TelegramMonitoring):
             await asyncio.sleep(self.monitor.config.poll)
 
 
-def run(config_path: Path, monitor_path: Path, state: Path):
+def run(config_path: Path | None, monitor_path: Path, state: Path):
     token = os.getenv("TELEGRAM_DEMO_BOT_TOKEN")
     if not token or token == os.getenv("TELEGRAM_BOT_TOKEN"):
         raise ValueError("Configure a separate TELEGRAM_DEMO_BOT_TOKEN")

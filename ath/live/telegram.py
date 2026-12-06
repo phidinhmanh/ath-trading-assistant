@@ -1,5 +1,6 @@
 """Owner-only Live Monitoring handlers. Authorization stays at bot ingress."""
 import asyncio
+from datetime import datetime, timedelta
 from html import escape
 from decimal import Decimal
 import sqlite3
@@ -24,21 +25,34 @@ def display_number(value, digits=2):
         return "N/A"
 
 
-def position_summary(position):
+def position_summary(position, zone="Asia/Bangkok", *, fresh=True):
     p, values = position, position.get("metrics", {})
     side = "BUY" if p["side"] == "LONG" else "SELL"
     risk = Decimal(p["risk"]) if p.get("risk") else None
     pnl = Decimal(p["row"]["pnl"])
     r = pnl / risk if risk and risk > 0 else None
-    valid = p["quality"] == "VALID"
+    valid = fresh and p["quality"] == "VALID"
+    quality = p["quality"] if fresh or p["quality"] != "VALID" else "STALE"
+    timezone = owner_timezone(zone)
+    def timestamp(value):
+        return datetime.fromtimestamp(value / 1000, timezone).isoformat(sep=" ", timespec="seconds") if value is not None else "N/A"
+
+    segment_start = p.get("segment_started_at", p["observed"] if p["segment"] == 1 else None)
+    last_observation = p.get("last_observation_at", p["row"].get("anchor"))
+    duration = (str(timedelta(seconds=max(0, last_observation - segment_start) // 1000))
+                if segment_start is not None and last_observation is not None else "N/A")
     reasons = [f["reason"] for f in p.get("findings", {}).values()
                if f.get("severity") in {"WATCH", "WARNING", "CRITICAL"}]
     lines = [f"{'🟢' if p['side'] == 'LONG' else '🔴'} {p['symbol']} {side} · vòng đời {p['id']}",
-             f"{'Đã tiếp quản' if p['adopted'] else 'Đang theo dõi'} | {p['quality']} | Risk: {p.get('severity', 'UNKNOWN')}",
+             f"{'Đã tiếp quản' if p['adopted'] else 'Đang theo dõi'} | {quality} | Risk: {p.get('severity', 'UNKNOWN') if valid else 'UNKNOWN'}",
              f"🛡️ Coverage: {p.get('coverage', 'UNKNOWN') if valid else 'UNKNOWN'}",
              f"💰 PnL: {display_number(pnl)} USDT | InitialRisk: {display_number(risk)} USDT | R: {display_number(r) if valid else 'N/A'}",
-             f"📈 MAE/MFE quan sát (đoạn hiện tại): {display_number(values.get('mae'))}/{display_number(values.get('mfe'))} USDT",
-             f"↩️ Giveback: {display_number(Decimal(values['giveback']) * 100) + '%' if values.get('giveback') is not None else 'N/A'} ({values.get('giveback_state', 'UNKNOWN')})",
+             f"📈 MAE/MFE quan sát (đoạn hiện tại): {display_number(p['mae'])}/{display_number(p['mfe'])} USDT",
+             f"Observation Started At: {timestamp(segment_start)} | Segment ID: {p['id']}.{p['segment']}",
+             f"MAE At: {timestamp(p.get('mae_at'))}\nMFE At: {timestamp(p.get('mfe_at'))}",
+             f"Last Reset At: {timestamp(p.get('last_reset_at'))} | Reset Reason: {p.get('reset_reason', 'N/A')}",
+             f"Observation Duration: {duration}",
+             f"↩️ Giveback: {display_number(Decimal(values['giveback']) * 100) + '%' if valid and values.get('giveback') is not None else 'N/A'} ({values.get('giveback_state', 'UNKNOWN') if valid else 'UNKNOWN'})",
              f"📏 SL/ATR: {display_number(values.get('atr_distance'))} | ATR14 (1m · Mark): {display_number(values.get('atr'))} USDT",
              f"🌊 EWMA nhanh/chậm: {display_number(values.get('ewma'))}"]
     if reasons:
@@ -211,7 +225,8 @@ class TelegramMonitoring:
                 intel = "INTEL: RESEARCH — DEGRADED | không đọc được trạng thái nghiên cứu"
         if self.monitor.intelligence_error:
             intel += " | ERROR: " + self.monitor.intelligence_error
-        blocks = [position_summary(p) for p in list(positions.values())[:5]]
+        blocks = [position_summary(p, self.monitor.config.zone, fresh=state == "Đã đối soát")
+                  for p in list(positions.values())[:5]]
         if len(positions) > 5:
             blocks.append(f"Còn {len(positions) - 5} vị thế; xem /positions.")
         return (f"{state} | UM: {len(positions)} | COIN-M: {cm_label}\n"
@@ -225,4 +240,4 @@ class TelegramMonitoring:
                 or now_ms() - status.get("at", 0) > self.monitor.config.stale * 1000
                 or quantity != Decimal(p["row"]["quantity"])):
             return "\n🕓 <i>Chưa đối soát trạng thái giám sát</i>"
-        return "\n🔎 " + escape(position_summary(p))
+        return "\n🔎 " + escape(position_summary(p, self.monitor.config.zone))

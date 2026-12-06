@@ -131,7 +131,7 @@ async def run_commands(*, live_read=False):
             captured["monitoring"] = handler
             return handler
 
-        env = dict(ATH_ENVIRONMENT="demo", ATH_MONITORING="true", ATH_MONITOR_CONFIG=str(policy),
+        env = dict(ATH_ENVIRONMENT="demo", ATH_DEMO_READ_ONLY="true", ATH_MONITORING="true", ATH_MONITOR_CONFIG=str(policy),
                    ATH_MONITOR_STATE=root, TELEGRAM_DEMO_BOT_TOKEN="123456:acceptance-fixture-token",
                    TELEGRAM_OWNER_USER_ID="12345678", TELEGRAM_OWNER_CHAT_ID="12345678")
         scope.enter_context(patch.dict(os.environ, env))

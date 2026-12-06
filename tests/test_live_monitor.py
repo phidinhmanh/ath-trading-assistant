@@ -15,6 +15,7 @@ from ath.live.replay import run
 from ath.live.risk import account_findings, finding, position_findings
 from ath.live.service import Monitor
 from ath.live.store import Store
+from ath.live.telegram import position_summary
 from ath.live.watchdog import Observer
 
 
@@ -43,6 +44,44 @@ class MonitoringTests(unittest.TestCase):
                                         "unimmr":"1.5", "account_status":{"NORMAL":"NORMAL"}})
         self.monitor = Monitor(self.store, self.config)
 
+    def test_observed_extrema_survive_reconnect_and_sqlite_restart(self):
+        config = replace(self.config, thresholds={**self.config.thresholds, "giveback": "0.4"})
+        monitor = Monitor(self.store, config)
+        for index, pnl in enumerate(("1", "3.3", "2", "1.46")):
+            at = 100_000 + index * 30_000
+            monitor.apply(frame(at, row(pnl=pnl), fills=[]))
+        monitor.mutate_position("adopt", "BTCUSDT", "LONG", 1, 190_000, "20")
+        monitor.mutate_position("release", "BTCUSDT", "LONG", 1, 190_000)
+        monitor.apply(frame(220_000, positions=None))
+        restarted = Monitor(Store(self.store.path.parent), config)
+        records = restarted.sync(Mock(collect=Mock(return_value=frame(250_000, row(pnl="1.34"), fills=[]))))
+        p = restarted.read_status()[1]["BTCUSDT:LONG"]
+        self.assertEqual((p["id"], p["segment"], p["mae"], p["mfe"]), (1, 1, "1", "3.3"))
+        self.assertEqual((p["segment_started_at"], p["mae_at"], p["mfe_at"]), (100_000, 100_000, 130_000))
+        self.assertEqual((p["last_reset_at"], p["reset_reason"]), (100_000, "FIRST_OBSERVATION"))
+        self.assertEqual(p["last_observation_at"], 250_000)
+        self.assertIn("Giveback: 59.39% (NOT_ARMED)", position_summary(p))
+        self.assertIn("Observation Duration: 0:02:30", position_summary(p))
+        profit = next(record for record in records if record["kind"] == "Profit")
+        self.assertEqual((profit["severity"], profit["reason"]), ("NORMAL", "PROFIT_GIVEBACK_NOT_ARMED"))
+        without_minimum = replace(config, thresholds={"giveback": "0.4"})
+        self.assertIsNone(position_findings(p, frame(), without_minimum, {})["Profit"]["severity"])
+
+    def test_legacy_rows_keep_extrema_and_do_not_invent_timestamps(self):
+        self.monitor.apply(frame(100_000, row(pnl="3.3")))
+        with self.store.transaction() as db:
+            positions = Store.read(db, "positions")
+            old = positions["BTCUSDT:LONG"]
+            for field in ("segment_started_at", "mae_at", "mfe_at", "last_observation_at",
+                          "last_reset_at", "reset_reason"):
+                del old[field]
+            Store.write(db, "positions", positions)
+        self.monitor.apply(frame(130_000, row(pnl="1.34"), fills=[]))
+        p = self.monitor.read_status()[1]["BTCUSDT:LONG"]
+        self.assertEqual((p["mfe"], p["mae"], p["mae_at"]), ("3.3", "1.34", 130_000))
+        self.assertIn("MFE At: N/A", position_summary(p))
+        self.assertIn("Reset Reason: N/A", position_summary(p))
+
     def test_tc_v02_01_reopen_between_polls_and_missing_history(self):
         self.monitor.apply(frame())
         old = self.monitor.mutate_position("adopt", "BTCUSDT", "LONG", 1, 100_000, "30")
@@ -65,6 +104,7 @@ class MonitoringTests(unittest.TestCase):
         self.monitor.apply(frame(130_000, row("3", "5"), fills=[fill(120_000,"BUY","1")]))
         p = self.monitor.read_status()[1]["BTCUSDT:LONG"]
         self.assertEqual((p["segment"], p["risk"], p["mfe"], p["lifetime_mfe"]), (2, None, "5", "10"))
+        self.assertEqual((p["reset_reason"], p["last_reset_at"]), ("QUANTITY_CHANGED", 130_000))
         self.monitor.mutate_position("risk", "BTCUSDT", "LONG", 1, 130_000, "3")
         self.assertEqual(self.monitor.read_status()[1]["BTCUSDT:LONG"]["segment"], 2)
 
