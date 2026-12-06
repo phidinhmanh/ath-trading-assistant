@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "config_version": "fixture-v02",
+  "transport_latency_ms": 50,
+  "position_hours": 0.0333333333,
+  "night_intervals": [[0, 21600000]],
+  "labels": [
+    {"severity":"CRITICAL","scope":"BTCUSDT:LONG:1","kind":"Protection","at":105000,"window_start":90000,"window_end":125000,"recovered_at":160000}
+  ],
+  "snapshots": [
+    {"at":100000,"positions":{"BTCUSDT:LONG":{"symbol":"BTCUSDT","side":"LONG","mode":"BOTH","quantity":"2","pnl":"8","mark":"110"}},"orders":[],"account":{"accountStatus":"NORMAL","uniMMR":"2"},"cm":false,"fills":{},"candles":{},"errors":{}},
+    {"at":130000,"positions":{"BTCUSDT:LONG":{"symbol":"BTCUSDT","side":"LONG","mode":"BOTH","quantity":"2","pnl":"7","mark":"109"}},"orders":null,"account":{"accountStatus":"NORMAL","uniMMR":"2"},"cm":false,"fills":{"BTCUSDT":[]},"candles":{},"errors":{"orders":"SIMULATED_TIMEOUT"}},
+    {"at":160000,"positions":{"BTCUSDT:LONG":{"symbol":"BTCUSDT","side":"LONG","mode":"BOTH","quantity":"2","pnl":"6","mark":"108"}},"orders":[{"symbol":"BTCUSDT","side":"SELL","mode":"BOTH","type":"STOP_MARKET","safe":true,"whole":true,"remaining":null,"working":"MARK_PRICE","trigger":"100"}],"account":{"accountStatus":"NORMAL","uniMMR":"2"},"cm":false,"fills":{"BTCUSDT":[]},"candles":{},"errors":{}}
+  ]
+}

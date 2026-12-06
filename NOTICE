@@ -1,0 +1,11 @@
+ATH
+
+This project is derived from Binance-Crypto-Telegram-Bot:
+https://github.com/sumitjangra032/Binance-Crypto-Telegram-Bot
+Upstream author/account: sumitjangra032.
+The upstream Apache License, Version 2.0 is retained in LICENSE.
+
+Modified for ATH in 2026: Owner-only authorization, offline Dry Run ledger,
+Portfolio Margin read-only monitoring, isolated Demo execution, Telegram UI,
+and Vietnamese documentation. Legacy execution handlers and settings removed.
+This notice records provenance; it does not imply endorsement by upstream.

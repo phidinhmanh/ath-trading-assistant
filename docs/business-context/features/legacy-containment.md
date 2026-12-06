@@ -1,0 +1,25 @@
+# Phạm vi bot cũ sau rà soát
+
+Bot cũ chỉ đăng ký truy vấn Testnet và kiểm tra Owner theo User ID, Chat ID và private chat. Cấu hình theo mẫu .env.example. Những hàm giao dịch cũ còn trong nguồn nhưng nằm ngoài điểm vào Telegram. BR-TRADE ghi lại hành vi lịch sử của các hàm đó.
+
+check.py hiện đọc số dư Testnet từ khóa cấu hình qua môi trường. Git ngừng theo dõi .env và giữ bản cục bộ. Khóa cũ vẫn xuất hiện trong lịch sử Git và cần chủ khóa thu hồi. OQ-006 vẫn mở.
+
+ATH Dry Run từ chối cấu hình markets sai kiểu, tránh ghi audit lần nữa khi UNKNOWN giữ nguyên và khử trùng theo client order ID tại adapter giả. UNKNOWN tiếp tục khóa gửi khi thiếu bằng chứng. Chính sách giải quyết thủ công thuộc OQ-028.
+
+Chín ca Dry Run đã chạy thành công. Bot và script truy vấn được kiểm tra cú pháp. Chưa kết nối Telegram hoặc Binance.
+
+## Đọc vị thế Live Portfolio Margin
+
+Khởi chạy bằng python bot.py --portfolio-margin. Cấu hình Telegram Owner và khóa Live trong .env theo .env.example. /positions và /livepnl đọc USDⓈ-M Portfolio Margin từ papi.binance.com, dùng giờ Binance để ký yêu cầu. Thông báo ghi rõ Live Portfolio Margin. Chế độ này chỉ đăng ký truy vấn vị thế và PnL cho Owner Private Chat. Lệnh khởi chạy không có cờ vẫn dùng Testnet. ATH Dry Run tiếp tục có điểm chạy riêng.
+
+Liên quan BR-ATH-004 và BR-ATH-005. Việc đọc bằng Portfolio Margin không xác nhận bất kỳ chính sách thực thi Live nào.
+
+/positions hiển thị từng vị thế theo khối, gồm Contracts, giá vào, mark price, giá trị vị thế, PnL, leverage, giá thanh lý và giờ mở UTC+7. Giá trị vị thế lấy từ notional hoặc tính từ lượng nhân mark price. Trường thiếu hiển thị N/A. Trade Opened dùng openTime nếu có. /livepnl tiếp tục hiển thị PnL.
+
+/balance đọc thông tin tài khoản Portfolio Margin từ GET /papi/v1/account. Các giá trị quy đổi theo USD gồm accountEquity, số dư khả dụng, ký quỹ ban đầu và ký quỹ duy trì. Nếu Binance không trả số dư khả dụng thì hiển thị N/A.
+
+Binance Futures Demo dùng enable_demo_trading(True) trong CCXT. /balance trả lỗi đọc qua Telegram nếu truy vấn thất bại, thay vì hiển thị số dư 0.
+
+## Loại bỏ legacy — 2026-12-06
+
+Approved by: user, in-session, 2026-12-06. Đã xóa các hàm ghi lệnh legacy không được đăng ký, trailing cũ, chuyển Live/Testnet qua chat và settings.json. /settings và /listsymbols được bỏ vì chỉ mô tả cấu hình legacy không có hiệu lực. bot.py giữ truy vấn chỉ đọc, Owner guard và điểm vào ATH V0.2/V0.3. Lỗi đọc vị thế được chuyển cho error handler, không trả danh sách rỗng giả. BR-TRADE và tài liệu lịch sử vẫn được giữ để truy vết; không dùng làm hợp đồng ATH hiện hành. README được viết lại bằng tiếng Việt; LICENSE Apache 2.0 được giữ và NOTICE ghi nguồn gốc cùng thay đổi. Không sửa lịch sử Git hoặc xóa trạng thái tài khoản.

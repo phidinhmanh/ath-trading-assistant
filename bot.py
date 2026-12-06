@@ -1,0 +1,313 @@
+"""ATH Telegram entry point. Modified for ATH in 2026; see NOTICE and LICENSE.
+
+Read-only queries by default; Demo execution has a separate adapter and state.
+"""
+import os
+import argparse
+import asyncio
+import logging
+from decimal import Decimal
+import ccxt
+from telegram import Update
+from telegram.ext import (Application, ApplicationHandlerStop, TypeHandler,
+                          CommandHandler, MessageHandler, ContextTypes, filters)
+from dotenv import load_dotenv
+from ath.command_menu import register_command_menu
+from ath.demo.protection import read_open_protection, protection_lines
+from portfolio_margin import PortfolioMarginReader, Position, positive_field
+
+load_dotenv()
+BINANCE_TESTNET_API_KEY = os.getenv("BINANCE_TESTNET_API_KEY")
+BINANCE_TESTNET_API_SECRET = os.getenv("BINANCE_TESTNET_API_SECRET")
+BINANCE_MAINNET_API_KEY = os.getenv("BINANCE_API_KEY")
+BINANCE_MAINNET_API_SECRET = os.getenv("BINANCE_API_SECRET")
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
+logger = logging.getLogger(__name__)
+client = None
+
+
+def get_binance_client():
+    """Create the read-only Demo client; Live uses PortfolioMarginReader."""
+    exchange = ccxt.binance({
+        "apiKey": BINANCE_TESTNET_API_KEY,
+        "secret": BINANCE_TESTNET_API_SECRET,
+        "enableRateLimit": True,
+        "options": {"defaultType": "future", "adjustForTimeDifference": True},
+    })
+    exchange.enable_demo_trading(True)
+    exchange.options["warnOnFetchOpenOrdersWithoutSymbol"] = False
+    return exchange
+
+
+async def get_positions():
+    rows = await asyncio.to_thread(client.fetch_positions)
+    return [row for row in rows if Decimal(str(row['contracts'])) != 0]
+
+
+async def get_balance(asset="USDT"):
+    balance = await asyncio.to_thread(client.fetch_balance)
+    return balance["free"].get(asset, 0)
+
+
+def normalize_symbol(sym):
+    return sym.replace("/", "").split(":")[0].upper()
+
+
+async def positions(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    rows = await get_positions()
+    title = f"📊 <b>Vị thế đang mở · {len(rows)}</b>\n<i>TESTNET · Futures Demo</i>"
+    if not rows:
+        await update.message.reply_text(title + "\n\n📭 Không có vị thế mở.", parse_mode="HTML")
+        return
+    algo = await asyncio.to_thread(read_open_protection, BINANCE_TESTNET_API_KEY, BINANCE_TESTNET_API_SECRET)
+    chunk = title
+    for row in rows:
+        info = row["info"]
+        amount = Decimal(info["positionAmt"])
+        position = Position(
+            symbol=normalize_symbol(row["symbol"]),
+            side="LONG" if amount > 0 else "SHORT",
+            quantity=abs(amount),
+            unrealized_pnl=Decimal(info.get("unRealizedProfit") or str(row["unrealizedPnl"])),
+            entry_price=positive_field(info, "entryPrice"),
+            mark_price=positive_field(info, "markPrice"),
+            notional=Decimal(info["notional"]) if info.get("notional") else None,
+            leverage=positive_field(info, "leverage") or positive_field(row, "leverage"),
+            liquidation_price=positive_field(info, "liquidationPrice"),
+            opened_at_ms=int(positive_field(info, "openTime") or 0) or None,
+        )
+        block = position.detail() + "\n" + "\n".join(
+            protection_lines(algo, position.symbol, position.side, info.get("positionSide", "BOTH"))
+        )
+        if len(chunk) + len(block) + 2 > 3900:
+            await update.message.reply_text(chunk, parse_mode="HTML")
+            chunk = title
+        chunk += "\n\n" + block
+    await update.message.reply_text(chunk, parse_mode="HTML")
+
+
+async def live_pnl(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    pos = await get_positions()
+    if not pos:
+        await update.message.reply_text("📭 No open positions.")
+        return
+    msg = ""
+    for p in pos:
+        pnl = float(p.get("unrealizedPnl", 0))
+        msg += f"{normalize_symbol(p['symbol'])}: PnL {pnl:.2f} USDT\n"
+    await update.message.reply_text(f"💰 Live PnL:\n{msg}")
+
+
+async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    bal = await get_balance()
+    await update.message.reply_text(f"💵 Wallet Balance: {bal} USDT")
+
+
+async def get_current_price(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if len(context.args) != 1:
+        await update.message.reply_text("❌ Usage: /get_current_price SYMBOL (e.g., /get_current_price ETHUSDT)")
+        return
+
+    symbol_input = context.args[0].upper()
+    if '/' not in symbol_input and len(symbol_input) > 4:
+        symbol_ccxt = f"{symbol_input[:-4]}/{symbol_input[-4:]}"
+    else:
+        symbol_ccxt = symbol_input
+
+    try:
+        ticker = await asyncio.to_thread(client.fetch_ticker, symbol_ccxt)
+        ltp = ticker['last']
+        await update.message.reply_text(f"📈 {symbol_ccxt} = **${ltp:,.2f}**", parse_mode="Markdown")
+    except Exception as e:
+        await update.message.reply_text(f"⚠️ Error: {e}")
+
+
+async def require_owner(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    chat = update.effective_chat
+    if (user is None or chat is None or chat.type != "private"
+            or str(user.id) != os.getenv("TELEGRAM_OWNER_USER_ID")
+            or str(chat.id) != os.getenv("TELEGRAM_OWNER_CHAT_ID")):
+        raise ApplicationHandlerStop
+
+
+async def report_read_error(update: object, context: ContextTypes.DEFAULT_TYPE):
+    logger.error("Binance read or Telegram polling failed: %s", type(context.error).__name__)
+    if isinstance(update, Update) and update.message:
+        await update.message.reply_text("Không đọc được dữ liệu Binance lúc này.")
+
+
+def read_help(mode, *, monitoring=False):
+    lines = [
+        f"📘 ATH · {mode}",
+        "Chế độ chỉ đọc Binance",
+        "",
+        "/balance — Số dư khả dụng",
+        "/positions — Vị thế đang mở",
+        "/livepnl — Lãi/lỗ chưa thực hiện",
+    ]
+    if mode == "TESTNET · Futures Demo":
+        lines.extend((
+            "/get_current_price BTCUSDT — Xem giá",
+        ))
+    if monitoring:
+        lines.extend((
+            "",
+            "🔎 Giám sát V0.2",
+            "/status — Trạng thái và độ mới dữ liệu",
+            "/sync — Đối soát ngay",
+            "/adopt BTCUSDT LONG [RISK_USDT] — Tiếp quản vị thế trong ATH",
+            "/release BTCUSDT LONG — Bỏ quyền tiếp quản",
+            "/risk BTCUSDT LONG 20 — Ghi mức rủi ro ban đầu (USDT)",
+            "/ack ALERT_ID — Xác nhận đã xem cảnh báo",
+        ))
+    lines.extend(("", "/help — Mở lại hướng dẫn"))
+    return "\n".join(lines)
+
+
+async def trading_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "Lệnh chưa được gửi. Bot này đang ở chế độ chỉ đọc. "
+        "Dùng bot Futures Demo Trading V0.3 để tạo bản xem trước lệnh."
+    )
+
+
+async def legacy_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(read_help("TESTNET · Futures Demo"))
+
+
+def main():
+    global client
+    parser = argparse.ArgumentParser(description="Owner-only Binance position queries")
+    parser.add_argument("--portfolio-margin", action="store_true",
+                        help="Read Live USD-M positions from Binance Portfolio Margin")
+    from pathlib import Path
+    parser.add_argument("--monitor", action="store_true", help="Enable V0.2 Live Monitoring")
+    parser.add_argument("--monitor-state", type=Path, default=Path(".ath-live"))
+    parser.add_argument("--monitor-config", type=Path)
+    parser.add_argument("--demo-trading", action="store_true", help="Enable manual Demo execution")
+    parser.add_argument("--demo-config", type=Path)
+    parser.add_argument("--demo-state", type=Path, default=Path(".ath-demo"))
+    args = parser.parse_args()
+    if args.demo_trading:
+        if args.monitor or args.portfolio_margin or not args.demo_config or not args.monitor_config:
+            parser.error("Demo trading requires --demo-config and --monitor-config, without Live flags")
+        from ath.demo.telegram import run
+        try:
+            run(args.demo_config, args.monitor_config, args.demo_state)
+        except (OSError, ValueError, KeyError, ArithmeticError, RuntimeError) as exc:
+            parser.error(str(exc))
+        return
+    if args.monitor and not args.portfolio_margin:
+        parser.error("--monitor requires --portfolio-margin")
+    for field in ("TELEGRAM_OWNER_USER_ID", "TELEGRAM_OWNER_CHAT_ID"):
+        value = os.getenv(field, "")
+        if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+            raise SystemExit(f"Configure {field} before starting ATH")
+
+    builder = Application.builder().token(TELEGRAM_TOKEN)
+    monitoring = None
+    if args.monitor:
+        from ath.live.adapters import BinanceSource
+        from ath.live.config import Config
+        from ath.live.service import Monitor
+        from ath.live.store import Store
+        from ath.live.telegram import TelegramMonitoring
+        from ath.live.watchdog import Heartbeat
+        config = Config.load(args.monitor_config)
+        from hashlib import sha256
+        if not BINANCE_MAINNET_API_KEY or not BINANCE_MAINNET_API_SECRET:
+            parser.error("Live Monitoring requires both Live API credentials")
+        store = Store(args.monitor_state)
+        account_binding = sha256(BINANCE_MAINNET_API_KEY.encode()).hexdigest()
+        with store.transaction() as db:
+            if Store.read(db, "demo_account_binding") is not None:
+                parser.error("Demo state cannot be used for Live")
+            if Store.read(db, "account_binding", account_binding) != account_binding:
+                parser.error("Monitoring state belongs to a different API key; use another --monitor-state")
+            Store.write(db, "account_binding", account_binding)
+        monitor = Monitor(store, config)
+        monitor_reader = PortfolioMarginReader(BINANCE_MAINNET_API_KEY, BINANCE_MAINNET_API_SECRET)
+        monitoring = TelegramMonitoring(monitor, BinanceSource(monitor_reader, config),
+                                        Heartbeat(args.monitor_state), int(os.environ["TELEGRAM_OWNER_CHAT_ID"]))
+        builder.post_stop(monitoring.stop).post_shutdown(monitoring.stop)
+    menu_names = []
+
+    async def on_start(app):
+        await register_command_menu(app.bot, int(os.environ["TELEGRAM_OWNER_CHAT_ID"]), menu_names)
+        if monitoring:
+            await monitoring.start(app)
+
+    builder.post_init(on_start)
+    application = builder.build()
+    application.add_error_handler(report_read_error)
+    application.add_handler(TypeHandler(Update, require_owner), group=-1)
+    if args.portfolio_margin:
+        reader = PortfolioMarginReader(BINANCE_MAINNET_API_KEY, BINANCE_MAINNET_API_SECRET)
+
+        async def portfolio_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+            await update.message.reply_text(
+                read_help("LIVE · Portfolio Margin", monitoring=monitoring is not None)
+            )
+
+        async def show_portfolio(update: Update, *, pnl_only=False):
+            positions = await asyncio.to_thread(reader.fetch_positions)
+            label = "PnL" if pnl_only else "Vị thế đang mở"
+            title = f"📊 <b>{label} · {len(positions)}</b>\n<i>LIVE · Portfolio Margin USD-M</i>"
+            blocks = [
+                f"{p.heading()}\n{p.pnl_line()}" if pnl_only else
+                p.detail() + (monitoring.position_suffix(p.symbol, p.side, p.quantity) if monitoring else "")
+                for p in positions
+            ] or ["Không có vị thế mở."]
+            chunk = title
+            for block in blocks:
+                if len(chunk) + 2 + len(block) > 3900:
+                    await update.message.reply_text(chunk, parse_mode="HTML")
+                    chunk = title
+                chunk += "\n\n" + block
+            await update.message.reply_text(chunk, parse_mode="HTML")
+
+        async def portfolio_positions(update: Update, context: ContextTypes.DEFAULT_TYPE):
+            await show_portfolio(update)
+
+        async def portfolio_pnl(update: Update, context: ContextTypes.DEFAULT_TYPE):
+            await show_portfolio(update, pnl_only=True)
+
+        async def portfolio_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
+            balance = await asyncio.to_thread(reader.fetch_balance)
+            await update.message.reply_text(balance.detail(), parse_mode="HTML")
+
+        help_handler = portfolio_help
+        commands = (("balance", portfolio_balance), ("positions", portfolio_positions),
+                    ("livepnl", portfolio_pnl))
+    else:
+        client = get_binance_client()
+        help_handler = legacy_help
+        commands = (
+            ("balance", balance), ("positions", positions), ("livepnl", live_pnl),
+            ("get_current_price", get_current_price),
+        )
+    if monitoring:
+        commands += tuple((name, monitoring.command)
+                          for name in ("status", "sync", "adopt", "release", "risk", "ack"))
+    for command, handler in (("start", help_handler), ("help", help_handler), *commands):
+        menu_names.append(command)
+        application.add_handler(CommandHandler(command, handler, filters=filters.UpdateType.MESSAGE))
+    application.add_handler(CommandHandler(
+        ("market", "limit", "tp", "sl", "confirm", "order"),
+        trading_unavailable,
+        filters=filters.UpdateType.MESSAGE,
+    ))
+    application.add_handler(MessageHandler(filters.COMMAND & filters.UpdateType.MESSAGE, help_handler))
+    if monitoring:
+        from ath.storage import executor_lock
+        with executor_lock("live-monitor"):
+            application.run_polling(allowed_updates=["message"])
+    else:
+        application.run_polling(allowed_updates=["message"])
+
+
+if __name__ == "__main__":
+    main()

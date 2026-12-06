@@ -1,0 +1,91 @@
+# ATH — Trợ lý giám sát và giao dịch Binance qua Telegram
+
+ATH dành cho Owner sử dụng trong private chat. Dự án có ba đường chạy độc lập:
+
+- **V0.1 Dry Run:** kiểm tra quyền, bộ lọc và giới hạn; lưu SQLite; chống gửi trùng và đối soát sau timeout. Không gửi lệnh Binance.
+- **V0.2 Live Monitoring:** đọc Portfolio Margin USDⓈ-M, theo dõi vòng đời vị thế và rủi ro. Không có API ghi Live.
+- **V0.3 Manual Demo Execution:** Market, Limit, TP, SL qua preview và confirm; dữ liệu và credentials tách khỏi Live. Đây là nền tảng đang được kiểm chứng, chưa phải nghiệm thu toàn bộ luồng Telegram.
+
+## Cài đặt
+
+Python 3.10 trở lên. Chạy từ thư mục chứa `bot.py`:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Điền token, Owner User ID và Owner Chat ID trong `.env`. Dùng khóa Demo cho `BINANCE_TESTNET_API_KEY` / `BINANCE_TESTNET_API_SECRET`; khóa Portfolio Margin Live dùng `BINANCE_API_KEY` / `BINANCE_API_SECRET`. Không commit `.env`, cơ sở dữ liệu hoặc log tài khoản.
+
+## Chạy
+
+```powershell
+# Futures Demo chỉ đọc
+python bot.py
+
+# Portfolio Margin Live chỉ đọc
+python bot.py --portfolio-margin
+
+# Dry Run offline, nhận update JSON qua stdin
+python -m ath --config ath/dry-run.example.json --state-dir .ath-dry-run
+
+# Live Monitoring: cần policy đã cấu hình
+python bot.py --portfolio-margin --monitor --monitor-config monitor.json
+
+# Manual Demo: cần cấu hình giới hạn và policy giám sát đã kiểm chứng
+python bot.py --demo-trading --demo-config demo.json --monitor-config monitor-demo.json --demo-state .ath-demo
+```
+
+`monitor.json`, `monitor-demo.json` và `demo.json` là cấu hình do người vận hành chuẩn bị; không được tạo sẵn với ngưỡng tài chính tùy ý. Xem [V0.2](docs/business-context/architecture/V0.2-DECISIONS.md) và [V0.3](docs/business-context/architecture/V0.3-DECISIONS.md) để biết schema, giới hạn và điều kiện bật.
+
+## Chạy bằng Docker
+
+Image dùng Python 3.12, chạy bằng UID/GID `10001:10001`, mặc định Demo chỉ đọc. Không cần mở port vì bot dùng Telegram polling. Cần Docker Engine ở chế độ Linux containers.
+
+```powershell
+docker build -t ath:local .
+docker volume create ath-demo-data
+docker volume create ath-executor-locks
+docker run -d --name ath-demo-read --init --env-file .env --mount source=ath-demo-data,target=/data --mount source=ath-executor-locks,target=/locks ath:local
+docker logs -f ath-demo-read
+docker stop --time 30 ath-demo-read
+```
+
+Dừng bot chạy trực tiếp trên máy nếu dùng cùng Telegram token trước khi chạy container. Chỉ chạy một poller cho mỗi token. Không nhân bản executor. Các container ATH trên cùng Docker Engine phải dùng chung volume `ath-executor-locks`; mỗi môi trường/tài khoản dùng volume `/data` riêng. Khóa container không phối hợp với khóa của bot chạy ngoài Docker hoặc trên máy khác. Thư mục `/data` giữ SQLite sau khi thay container; sao lưu volume trước khi xóa. Bind mount thay named volume cần cho UID `10001` quyền ghi.
+
+Ví dụ Demo Trading (sau khi đã chuẩn bị hai file cấu hình, dừng container chỉ đọc nếu dùng cùng token):
+
+```powershell
+$athConfigDir = (Get-Location).Path
+docker run -d --name ath-demo-trading --init --env-file .env --mount source=ath-demo-data,target=/data --mount source=ath-executor-locks,target=/locks --mount "type=bind,source=$athConfigDir/demo.json,target=/config/demo.json,readonly" --mount "type=bind,source=$athConfigDir/monitor-demo.json,target=/config/monitor.json,readonly" ath:local --demo-trading --demo-config /config/demo.json --monitor-config /config/monitor.json --demo-state /data/demo
+```
+
+Để chạy Live Monitoring, tạo volume dữ liệu khác, mount policy Live riêng và truyền `--portfolio-margin --monitor --monitor-config /config/monitor.json --monitor-state /data/live`. Chỉ cung cấp các credentials đúng môi trường trong file env dùng cho container. `.env` và cấu hình vận hành không được copy vào image. Image không có HTTP healthcheck; container đang chạy chưa chứng minh dữ liệu giám sát còn mới, cần kiểm tra `/status` và watchdog theo tài liệu V0.2.
+
+## Lệnh Telegram
+
+Mọi bot có `/help`, `/balance`, `/positions`, `/livepnl`. `/positions` hiển thị BUY/SELL, lượng hợp đồng, Entry, Mark, PnL và giá thanh lý; Demo bổ sung TP/SL. Không đọc được bảo vệ hiển thị **Chưa xác minh**, không suy ra **Chưa đặt**.
+
+Live Monitoring thêm `/status`, `/sync`, `/adopt`, `/release`, `/risk`, `/ack`. Bot Demo Trading dùng `/market`, `/limit`, `/tp`, `/sl`, `/confirm`, `/order`; xem `/help` của đúng bot để có cú pháp hiện hành. `ACCEPTED` không có nghĩa `FILLED`; lệnh `UNKNOWN` không tự gửi lại. Bot chỉ đọc từ chối lệnh giao dịch.
+
+Chạy đồng thời Live và Demo phải dùng hai token Telegram riêng (`TELEGRAM_BOT_TOKEN` và `TELEGRAM_DEMO_BOT_TOKEN`). Demo không fallback sang Live. Có khóa executor theo phạm vi; không chạy hai poller cùng token.
+
+## Kiểm thử và giới hạn
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Unit test dùng fixture và adapter giả; không chứng minh toàn bộ hành vi sàn. Đã kiểm tra Market và TP/SL trên sổ Demo, nhưng luồng Telegram execution và các tình huống trong spec vẫn cần nghiệm thu riêng. Lệnh Demo tác động sổ Demo thật. Cảnh báo không đảm bảo vị thế an toàn hoặc đánh thức Owner.
+
+Mã giao dịch legacy, trailing cũ, chuyển môi trường qua chat và `settings.json` đã được loại khỏi bản hiện tại. Tài liệu BR-TRADE giữ lại để truy vết lịch sử, không phải yêu cầu thực thi mới.
+
+## Tài liệu và giấy phép
+
+- [Ngữ cảnh nghiệp vụ và kiến trúc](docs/business-context/INDEX.md).
+- [Bàn giao và các giới hạn còn lại](docs/business-context/HANDOFF.md).
+- [Apache License 2.0](LICENSE) và [nguồn gốc, ghi nhận thay đổi](NOTICE).
+
+ATH phát triển từ dự án Binance-Crypto-Telegram-Bot; giấy phép upstream được giữ nguyên. README này mô tả ATH hiện tại, thay cho hướng dẫn giao dịch legacy.

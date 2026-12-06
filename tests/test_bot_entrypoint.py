@@ -1,0 +1,27 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import bot
+
+
+class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_position_read_failure_is_not_reported_as_flat(self):
+        exchange = SimpleNamespace(fetch_positions=lambda: (_ for _ in ()).throw(RuntimeError("offline")))
+        with patch.object(bot, "client", exchange):
+            with self.assertRaises(RuntimeError):
+                await bot.get_positions()
+
+    async def test_read_only_execution_command_never_calls_exchange(self):
+        exchange = SimpleNamespace(create_order=AsyncMock())
+        reply = AsyncMock()
+        with patch.object(bot, "client", exchange):
+            await bot.trading_unavailable(SimpleNamespace(message=SimpleNamespace(reply_text=reply)), None)
+        exchange.create_order.assert_not_called()
+        self.assertIn("chỉ đọc", reply.call_args.args[0])
+
+    async def test_help_does_not_advertise_removed_legacy_configuration(self):
+        text = bot.read_help("TESTNET · Futures Demo")
+        self.assertNotIn("/settings", text)
+        self.assertNotIn("/listsymbols", text)
+        self.assertIn("/positions", text)

@@ -1,0 +1,16 @@
+.git
+.venv
+.env
+.env.*
+**/__pycache__
+**/*.pyc
+**/*.sqlite
+**/*.sqlite-*
+**/*.db
+**/*.db-*
+.ath-*
+*.log
+tests
+docs
+*.json
+!ath/dry-run.example.json

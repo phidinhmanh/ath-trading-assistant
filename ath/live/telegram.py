@@ -1,0 +1,144 @@
+"""Owner-only Live Monitoring handlers. Authorization stays at bot ingress."""
+import asyncio
+from html import escape
+from decimal import Decimal
+import sqlite3
+import time
+
+from .alerts import claim, recover_delivery, settle
+from .watchdog import send
+from .overnight import owner_timezone
+
+
+def now_ms():
+    return time.time_ns() // 1_000_000
+
+
+async def deliver_once(app, store, config, chat, label=""):
+    rows = await asyncio.to_thread(claim, store, config, now_ms())
+    if not rows:
+        return
+    result = await asyncio.to_thread(send, app.bot.token, chat, label + "\n\n".join(row["body"] for row in rows))
+    await asyncio.to_thread(settle, store, rows, now_ms(), **result)
+
+
+class TelegramMonitoring:
+    def __init__(self, monitor, source, heartbeat, chat):
+        self.monitor = monitor
+        self.source = source
+        self.heartbeat = heartbeat
+        self.chat = chat
+        self.tasks = []
+        self.notification_label = ""
+        self.delivery_failed = False
+        self.sync_lock = asyncio.Lock()
+
+    async def sync(self):
+        async with self.sync_lock:
+            return await asyncio.to_thread(self.monitor.sync, self.source)
+
+    async def start(self, app):
+        config, store = self.monitor.config, self.monitor.store
+        await asyncio.to_thread(recover_delivery, store, now_ms(), False)
+        self.tasks = [
+            asyncio.create_task(self.poll()),
+            asyncio.create_task(self.beat()),
+        ]
+        if config.notify:
+            self.tasks.append(asyncio.create_task(self.delivery(app)))
+
+    async def stop(self, app):
+        for task in self.tasks:
+            task.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+
+    async def poll(self):
+        while True:
+            try:
+                await self.sync()
+            except (OSError, ValueError, ArithmeticError, RuntimeError, sqlite3.Error):
+                self.monitor.ready = False
+            await asyncio.sleep(self.monitor.config.poll)
+
+    async def beat(self):
+        while True:
+            await asyncio.to_thread(self.heartbeat.write, self.monitor.ready)
+            await asyncio.sleep(self.monitor.config.poll)
+
+    async def delivery(self, app):
+        while True:
+            try:
+                if self.delivery_failed:
+                    await asyncio.to_thread(recover_delivery, self.monitor.store, now_ms(), False)
+                await deliver_once(app, self.monitor.store, self.monitor.config, self.chat, self.notification_label)
+                self.delivery_failed = False
+            except (OSError, ValueError, KeyError, RuntimeError, sqlite3.Error):
+                self.delivery_failed = True
+            await asyncio.sleep(2)
+
+    async def command(self, update, context):
+        message = update.message
+        command = message.text.split()[0].split("@")[0].lower()
+        args = context.args
+        try:
+            if command == "/sync" and not args:
+                records = await self.sync()
+                critical = sum(r["severity"] == "CRITICAL" for r in records)
+                status, positions = self.monitor.read_status()
+                result = f"Critical: {critical}\n{self.status(status, positions)}"
+            elif command == "/status" and not args:
+                result = self.status(*self.monitor.read_status())
+            elif command == "/ack" and len(args) == 1:
+                result = self.monitor.ack(args[0], update.effective_user.id, now_ms())
+            elif ((command == "/adopt" and len(args) in (2, 3))
+                  or (command == "/release" and len(args) == 2)
+                  or (command == "/risk" and len(args) == 3)):
+                symbol, side = (token.upper() for token in args[:2])
+                if side not in {"LONG", "SHORT"}:
+                    raise ValueError("Side phải là LONG hoặc SHORT")
+                position = self.monitor.mutate_position(
+                    command[1:], symbol, side, update.effective_user.id, now_ms(),
+                    args[2] if len(args) == 3 else None,
+                )
+                result = (f"{symbol} {side} | vòng đời {position['id']} | "
+                          f"{'Đã tiếp quản' if position['adopted'] else 'Đang theo dõi'} | "
+                          f"InitialRisk: {position['risk'] or 'N/A'} USDT")
+            else:
+                result = ("Dùng /status, /sync, /adopt SYMBOL SIDE [RISK_USDT], "
+                          "/release SYMBOL SIDE, /risk SYMBOL SIDE RISK_USDT, /ack ALERT_ID")
+        except (ValueError, ArithmeticError) as exc:
+            result = str(exc) or "Tham số không hợp lệ"
+        await message.reply_text(result)
+
+    def status(self, snapshot, positions):
+        cm = snapshot.get("cm")
+        cm_label = "Chưa xác minh" if cm is None else "Có vị thế ngoài phạm vi giám sát" if cm else "Không có vị thế"
+        age = now_ms() - snapshot.get("at", 0)
+        state = "Đã đối soát" if self.monitor.ready and age <= self.monitor.config.stale * 1000 else "Chưa đối soát"
+        errors = ", ".join(snapshot.get("errors", {})) or "không"
+        if self.delivery_failed:
+            errors += " | gửi cảnh báo đang suy giảm"
+        last = snapshot.get("last_success")
+        from datetime import datetime
+        time_label = (datetime.fromtimestamp(last / 1000, owner_timezone(self.monitor.config.zone)).isoformat(timespec="seconds")
+                      if last is not None else "N/A")
+        with self.monitor.store.transaction() as db:
+            account = self.monitor.store.read(db, "account_snapshot", {})
+        data = account.get("data", {})
+        ratio = data.get("uniMMR")
+        quality = "cũ" if now_ms() - account.get("at", 0) > self.monitor.config.stale * 1000 or "account" in snapshot.get("errors", {}) else "mới"
+        health = (f"Portfolio Margin: {data.get('accountStatus', 'UNKNOWN')} | "
+                  f"uniMMR {'ratio' if self.monitor.config.unimmr_verified else 'raw'}: "
+                  f"{ratio if ratio is not None else 'N/A'} ({quality})")
+        return (f"{state} | UM: {len(positions)} | COIN-M: {cm_label}\n"
+                f"Lần đọc vị thế hợp lệ: {time_label} | Nguồn lỗi: {errors}\n{health}")
+
+    def position_suffix(self, symbol, side, quantity):
+        status, positions = self.monitor.read_status()
+        p = positions.get(f"{symbol}:{side}")
+        if (not self.monitor.ready or not p or p["quality"] != "VALID"
+                or now_ms() - status.get("at", 0) > self.monitor.config.stale * 1000
+                or quantity != Decimal(p["row"]["quantity"])):
+            return "\n🕓 <i>Chưa đối soát trạng thái giám sát</i>"
+        name = "Đã tiếp quản" if p["adopted"] else "Đang theo dõi"
+        return f"\n🔎 <b>{name}</b> | {escape(p['severity'])} | vòng đời {p['id']}"

@@ -1,0 +1,21 @@
+{
+  "version": "fixture-v02",
+  "zone": "UTC",
+  "sleep_start": 0,
+  "sleep_end": 360,
+  "repeat": {"CRITICAL": 60, "WARNING": 120, "WATCH": 300},
+  "attempts": {"CRITICAL": 3, "WARNING": 2, "WATCH": 2},
+  "thresholds": {
+    "missing_protection": "CRITICAL",
+    "partial_protection": "WARNING",
+    "account_status": {"NORMAL": "NORMAL", "MARGIN_CALL": "CRITICAL"},
+    "mfe_min": "20",
+    "loss_r": "1",
+    "stop_atr": "1",
+    "giveback": "0.6",
+    "market_ratio": "1.5",
+    "adverse_return": "0.015",
+    "fast_adverse_return": "0.06",
+    "recovery_factor": "0.75"
+  }
+}
