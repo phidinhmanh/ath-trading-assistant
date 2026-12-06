@@ -221,10 +221,8 @@ def resolve_environment(environment, *, portfolio_margin=False, demo_trading=Fal
     """Resolve startup mode; an environment never enables execution by itself."""
     if portfolio_margin and demo_trading:
         raise ValueError("Demo trading cannot use Live Portfolio Margin")
-    selected = environment or (
-        "live" if portfolio_margin else "demo" if demo_trading else
-        os.getenv("ATH_ENVIRONMENT", "demo")
-    )
+    selected = (environment or os.getenv("ATH_ENVIRONMENT", "").strip()
+                or ("live" if portfolio_margin else "demo"))
     selected = selected.strip().lower()
     if selected == "testnet":
         selected = "demo"
@@ -326,15 +324,8 @@ def main():
         environment = resolve_environment(args.environment,
                                           portfolio_margin=args.portfolio_margin,
                                           demo_trading=args.demo_trading)
-        explicit_environment = args.environment or os.getenv("ATH_ENVIRONMENT")
-        demo_read_only = environment == "demo" and env_bool("ATH_DEMO_READ_ONLY")
-        if args.demo_trading and (demo_read_only or args.monitor
-                                  or (os.getenv("ATH_ENVIRONMENT", "").strip().lower() == "live"
-                                      and args.environment is None)):
-            raise ValueError("Demo trading conflicts with the selected read-only mode")
-        demo_trading = args.demo_trading or (
-            environment == "demo" and bool(explicit_environment) and not demo_read_only and not args.monitor
-        )
+        explicit_environment = args.environment or os.getenv("ATH_ENVIRONMENT", "").strip()
+        demo_trading = environment == "demo" and (args.demo_trading or bool(explicit_environment))
         telegram_token = telegram_token_for(environment)
         monitor_enabled = not demo_trading and (args.monitor or env_bool("ATH_MONITORING"))
         if args.monitor_config is None and os.getenv("ATH_MONITOR_CONFIG"):

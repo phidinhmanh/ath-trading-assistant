@@ -35,8 +35,9 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
         from ath.demo.config import DemoConfig
 
         with patch.dict(os.environ, {"ATH_ENVIRONMENT": "testnet", "TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
+                                    "ATH_DEMO_READ_ONLY": "true",
                                     }, clear=True), \
-             patch("sys.argv", ["bot.py"]), patch("ath.demo.telegram.run") as run:
+             patch("sys.argv", ["bot.py", "--monitor"]), patch("ath.demo.telegram.run") as run:
             bot.main()
             self.assertEqual(DemoConfig.load().max_notional, "100")
         config, monitor, state = run.call_args.args
@@ -90,7 +91,7 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
         builder.token.return_value = builder
         builder.post_init.return_value = builder
         builder.build.return_value = app
-        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "ATH_DEMO_READ_ONLY": "true", "ATH_MONITORING": "true",
+        with patch.dict(os.environ, {"ATH_MONITORING": "true",
                  "TELEGRAM_DEMO_BOT_TOKEN": "demo-token", "TELEGRAM_OWNER_USER_ID": "123",
                  "TELEGRAM_OWNER_CHAT_ID": "123"}, clear=True), \
              patch("sys.argv", ["bot.py"]), \
@@ -113,7 +114,7 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
         builder.token.return_value = builder
         builder.post_init.return_value = builder
         builder.build.return_value = app
-        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "ATH_DEMO_READ_ONLY": "true", "TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
+        with patch.dict(os.environ, {"TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
                                     "TELEGRAM_OWNER_USER_ID": "123", "TELEGRAM_OWNER_CHAT_ID": "123"}, clear=True), \
              patch("sys.argv", ["bot.py"]), \
              patch.object(bot.Application, "builder", return_value=builder), \
@@ -224,7 +225,8 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"ATH_ENVIRONMENT": "live"}):
             self.assertEqual(bot.resolve_environment(None), "live")
             self.assertEqual(bot.resolve_environment("demo"), "demo")
-            self.assertEqual(bot.resolve_environment(None, demo_trading=True), "demo")
+            with self.assertRaises(ValueError):
+                bot.resolve_environment(None, demo_trading=True)
         with patch.dict(os.environ, {"ATH_ENVIRONMENT": "invalid"}):
             with self.assertRaises(ValueError):
                 bot.resolve_environment(None)
