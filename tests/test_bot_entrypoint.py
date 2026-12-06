@@ -7,6 +7,14 @@ import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_conflict_log_distinguishes_polling_from_webhook(self):
+        from telegram.error import Conflict
+        for message, expected in (("terminated by other getUpdates request", "Another getUpdates"),
+                                  ("can't use getUpdates while webhook is active", "Webhook is active")):
+            with self.assertLogs(bot.logger, level="ERROR") as logs:
+                await bot.report_read_error(None, SimpleNamespace(error=Conflict(message)))
+            self.assertIn(expected, logs.output[0])
+
     async def test_environment_selection_defaults_overrides_and_conflicts(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(bot.resolve_environment(None), "demo")

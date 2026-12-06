@@ -9,6 +9,7 @@ import logging
 from decimal import Decimal
 import ccxt
 from telegram import Update
+from telegram.error import Conflict
 from telegram.ext import (Application, ApplicationHandlerStop, TypeHandler,
                           CommandHandler, MessageHandler, ContextTypes, filters)
 from dotenv import load_dotenv
@@ -134,6 +135,12 @@ async def require_owner(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def report_read_error(update: object, context: ContextTypes.DEFAULT_TYPE):
+    if isinstance(context.error, Conflict):
+        reason = ("Webhook is active; polling cannot run with a webhook"
+                  if "webhook" in str(context.error).lower() else
+                  "Another getUpdates poller is using this Telegram token; stop the other service or replica")
+        logger.error("Telegram polling Conflict: %s", reason)
+        return
     logger.error("Binance read or Telegram polling failed: %s", type(context.error).__name__)
     if isinstance(update, Update) and update.message:
         await update.message.reply_text("Không đọc được dữ liệu Binance lúc này.")
