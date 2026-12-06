@@ -102,6 +102,27 @@ class ExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(Rejected, "Unsettled"):
             self.preview()
 
+    def test_configured_limit_persists_and_revalidates_pending_intent(self):
+        self.assertEqual(self.execution.entry_limit(), ("500", "startup"))
+        self.execution.set_entry_limit("10000", 1, 1)
+        intent = self.preview(amount="10000")
+        self.execution.set_entry_limit("100", 1, 1)
+        with self.assertRaisesRegex(Rejected, "Notional exceeds"):
+            self.execution.confirm(intent["id"], 1, 1)
+        self.assertFalse(self.source.posts)
+        self.assertEqual(self.execution.order(intent["id"], 1, 1)["state"], "INVALIDATED")
+        restarted = Execution(IntentStore(self.store.path.parent, "demo-test"),
+                              self.source, self.monitor, self.config)
+        self.assertEqual(restarted.entry_limit(), ("100", "telegram"))
+        with self.assertRaises(Rejected):
+            restarted.set_entry_limit("NaN", 1, 1)
+        self.assertEqual(restarted.entry_limit(), ("100", "telegram"))
+        self.assertEqual(restarted.set_entry_limit(None, 1, 1), ("500", "startup"))
+        with self.store.transaction() as db:
+            changes = [json.loads(row["body"]) for row in db.execute("SELECT body FROM decisions ORDER BY id")]
+        self.assertEqual([r["value"] for r in changes if r["action"] == "DEMO_MAX_NOTIONAL_UPDATED"],
+                         ["10000", "100", "500"])
+
     def test_market_drift_wrong_owner_and_ttl_never_send(self):
         intent = self.preview()
         with self.assertRaisesRegex(Rejected, "Unknown intent"):

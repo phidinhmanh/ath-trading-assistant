@@ -34,6 +34,7 @@ from ath.live.intelligence.engine import read_health, read_summary
 class LocalTelegram(BaseRequest):
     def __init__(self):
         self.replies, self.methods = [], []
+        self.menus = []
 
     @property
     def read_timeout(self):
@@ -51,6 +52,15 @@ class LocalTelegram(BaseRequest):
         params = request_data.parameters if request_data else {}
         if operation == "getMe":
             result = dict(id=987654321, is_bot=True, first_name="ATH acceptance", username="ath_acceptance_bot")
+        elif operation == "getChat":
+            result = dict(id=int(params["chat_id"]), type="private", first_name="Acceptance owner",
+                          accent_color_id=0, max_reaction_count=0,
+                          accepted_gift_types=dict(unlimited_gifts=False, limited_gifts=False,
+                                                   unique_gifts=False, premium_subscription=False,
+                                                   gifts_from_channels=False))
+        elif operation == "setMyCommands":
+            self.menus.append(params)
+            result = True
         elif operation == "sendMessage":
             text = params["text"]
             self.replies.append(text)

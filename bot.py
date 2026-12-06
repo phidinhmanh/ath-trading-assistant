@@ -14,7 +14,7 @@ from telegram.error import Conflict
 from telegram.ext import (Application, ApplicationHandlerStop, TypeHandler,
                           CommandHandler, MessageHandler, ContextTypes, filters)
 from dotenv import load_dotenv
-from ath.command_menu import register_command_menu
+from ath.command_menu import install_menu_handlers, register_command_menu
 from ath.diagnostics import log_failure
 from ath.demo.protection import read_open_protection, protection_lines
 from portfolio_margin import PortfolioMarginReader, Position, positive_field
@@ -199,6 +199,10 @@ async def trading_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE
     )
 
 
+async def demo_config_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("/config chỉ khả dụng trên bot Futures Demo Trading.")
+
+
 async def legacy_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(read_help("TESTNET · Futures Demo"))
 
@@ -367,8 +371,6 @@ def main():
         except (OSError, ValueError, KeyError, ArithmeticError) as exc:
             parser.error(str(exc))
         builder.post_stop(monitoring.stop).post_shutdown(monitoring.stop)
-    menu_names = []
-
     async def on_start(app):
         logger.info("ATH startup: build=%s environment=%s monitoring=%s bot=@%s",
                     build_id(), environment, bool(monitoring), app.bot.username)
@@ -431,24 +433,20 @@ def main():
             ("get_current_price", get_current_price),
         )
     if monitoring:
-        commands += tuple((name, monitoring.command)
-                          for name in ("status", "sync", "adopt", "release", "risk", "ack"))
-        commands += (("intel", monitoring.command),)
-        application.add_handler(CommandHandler(("adpot", "adpto"), monitoring.command,
-                                              filters=filters.UpdateType.MESSAGE))
+        commands += ((("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack", "intel"),
+                      monitoring.command),)
     else:
         application.add_handler(CommandHandler(
             ("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack", "intel"),
             monitoring_unavailable, filters=filters.UpdateType.MESSAGE,
         ))
-    for command, handler in (("start", help_handler), ("help", help_handler), *commands):
-        menu_names.append(command)
-        application.add_handler(CommandHandler(command, handler, filters=filters.UpdateType.MESSAGE))
+    menu_names = install_menu_handlers(application, (("start", help_handler), ("help", help_handler), *commands))
     application.add_handler(CommandHandler(
         ("market", "limit", "tp", "sl", "confirm", "order"),
         trading_unavailable,
         filters=filters.UpdateType.MESSAGE,
     ))
+    application.add_handler(CommandHandler("config", demo_config_unavailable, filters=filters.UpdateType.MESSAGE))
     application.add_handler(MessageHandler(filters.COMMAND & filters.UpdateType.MESSAGE, help_handler))
     if monitoring:
         from ath.storage import executor_lock

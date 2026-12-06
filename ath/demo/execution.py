@@ -12,6 +12,7 @@ from .adapter import CONDITIONAL, ENTRY, Rejected, UnknownResult
 
 TERMINAL = {"REJECTED", "CANCELED", "EXPIRED", "EXPIRED_IN_MATCH", "FILLED"}
 ACTIVE = {"PENDING_CONFIRMATION", "SUBMITTING", "ACCEPTED", "UNKNOWN"}
+ENTRY_LIMIT_SETTING = "demo:max_notional"
 
 
 class IntentStore(Store):
@@ -80,6 +81,25 @@ class Execution:
         # Also serializes the shared adapter's signed clock and rate budgets across symbols.
         self.lock = RLock()
         self.initialized = False
+
+    def entry_limit(self):
+        with self.lock, self.store.transaction() as db:
+            override = self.store.read(db, ENTRY_LIMIT_SETTING)
+            return (self.config.max_notional, "startup") if override is None else (override, "telegram")
+
+    def set_entry_limit(self, value, owner, chat):
+        override = None if value is None else format(positive(value, "max_notional"), "f")
+        with self.lock, self.store.transaction() as db:
+            before = self.store.read(db, ENTRY_LIMIT_SETTING)
+            if before != override:
+                self.store.write(db, ENTRY_LIMIT_SETTING, override)
+                self.store.decision(db, int(self.wall() * 1000), dict(
+                    action="DEMO_MAX_NOTIONAL_UPDATED", owner=owner, chat=chat,
+                    previous=self.config.max_notional if before is None else before,
+                    value=self.config.max_notional if override is None else override,
+                    override=override is not None,
+                ))
+            return (self.config.max_notional, "startup") if override is None else (override, "telegram")
 
     def event(self, db, intent, action):
         self.store.decision(db, int(self.wall() * 1000), dict(
@@ -182,7 +202,7 @@ class Execution:
                 raise Rejected("Entry requires a verified flat symbol with no open orders")
             payload["side"] = "BUY" if side == "LONG" else "SELL"
             target = positive(amount, "Notional")
-            maximum = number(self.config.max_notional)
+            maximum = number(self.entry_limit()[0])
             if target > maximum:
                 raise Rejected("Notional exceeds Demo limit")
             price_ref = mark

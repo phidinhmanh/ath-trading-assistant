@@ -3,6 +3,7 @@ import logging
 
 from telegram import BotCommand, BotCommandScopeChat
 from telegram.error import TelegramError
+from telegram.ext import CommandHandler, filters
 
 
 DESCRIPTIONS = {
@@ -27,7 +28,22 @@ DESCRIPTIONS = {
     "sl": "Tạo bản xem trước Stop Loss",
     "confirm": "Xác nhận mã lệnh đã xem trước",
     "order": "Xem và đối soát trạng thái lệnh",
+    "config": "Xem và đổi giới hạn USDT mỗi lệnh Demo",
 }
+
+
+def install_menu_handlers(application, routes):
+    commands = []
+    for names, handler in routes:
+        names = (names,) if isinstance(names, str) else names
+        for name in names:
+            if name not in DESCRIPTIONS:
+                raise ValueError(f"Missing Telegram menu description for /{name}")
+            if name in commands:
+                raise ValueError(f"Duplicate Telegram command /{name}")
+            application.add_handler(CommandHandler(name, handler, filters=filters.UpdateType.MESSAGE))
+            commands.append(name)
+    return tuple(commands)
 
 
 async def register_command_menu(bot, chat_id, commands):

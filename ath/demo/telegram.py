@@ -7,10 +7,10 @@ from pathlib import Path
 import sqlite3
 
 from telegram import Update
-from telegram.ext import Application, ApplicationHandlerStop, CommandHandler, TypeHandler, filters
+from telegram.ext import Application, ApplicationHandlerStop, TypeHandler
 
 from ath.live.adapters import SourceError
-from ath.command_menu import register_command_menu
+from ath.command_menu import install_menu_handlers, register_command_menu
 from ath.diagnostics import log_failure
 from ath.live.config import Config
 from ath.live.service import Monitor
@@ -33,6 +33,7 @@ HELP = (
     "/tp BTCUSDT BUY 65000 — Xem trước TP cho vị thế BUY\n"
     "/sl BTCUSDT BUY 57000 — Xem trước SL cho vị thế BUY\n"
     "/confirm ID · /order ID · /positions · /balance · /status · /sync\n"
+    "/config — Xem hoặc đổi giới hạn USDT mỗi lệnh mở\n"
     "/adopt · /release · /risk · /ack\n"
     "/intel BTCUSDT BUY — Nghiên cứu vị thế, không gửi alert mới\n"
     "Hủy lệnh hoặc đóng vị thế qua Binance Demo UI."
@@ -110,14 +111,12 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
         execution = Execution(store, source, Monitor(store, policy), demo)
         monitoring = DemoMonitoring(execution, Heartbeat(state), chat)
 
-        menu_names = []
-
         async def start(app):
             resolved = await app.bot.get_chat(chat)
             if resolved.type != "private":
                 raise ValueError("Demo notifications require a private chat")
-            await monitoring.start(app)
             await register_command_menu(app.bot, chat, menu_names)
+            await monitoring.start(app)
 
         async def guard(update, context):
             user, target = update.effective_user, update.effective_chat
@@ -126,6 +125,25 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
 
         async def help_command(update, context):
             await update.message.reply_text(HELP)
+
+        async def config_command(update, context):
+            args = context.args
+            usage = "/config max_notional <USDT> · /config max_notional reset"
+            try:
+                if not args:
+                    value, source = await asyncio.to_thread(execution.entry_limit)
+                elif len(args) == 2 and args[0].lower() == "max_notional":
+                    requested = None if args[1].lower() == "reset" else args[1]
+                    value, source = await asyncio.to_thread(execution.set_entry_limit, requested, owner, chat)
+                else:
+                    await update.message.reply_text(usage)
+                    return
+                origin = "Telegram" if source == "telegram" else "cấu hình khởi động"
+                await update.message.reply_text(f"DEMO · max_notional: {value} USDT/lệnh mở ({origin})\n{usage}")
+            except Rejected:
+                await update.message.reply_text("max_notional phải là số USDT dương hợp lệ. " + usage)
+            except sqlite3.Error:
+                await update.message.reply_text("Không đọc hoặc lưu được cấu hình Demo. Hãy thử lại.")
 
         async def execution_command(update, context):
             command = update.message.text.split()[0].split("@")[0][1:].lower()
@@ -192,13 +210,11 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
                .post_stop(monitoring.stop).post_shutdown(monitoring.stop).build())
         app.add_handler(TypeHandler(Update, guard), group=-1)
         app.add_error_handler(report_error)
-        for names, handler in (
+        menu_names = install_menu_handlers(app, (
             (("help", "start"), help_command),
             ((*COMMANDS, "confirm", "order"), execution_command),
+            (("config",), config_command),
             (("positions",), positions_command), (("balance",), balance_command),
             (("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack", "intel"), monitoring.command),
-        ):
-            for name in names:
-                menu_names.append(name)
-                app.add_handler(CommandHandler(name, handler, filters=filters.UpdateType.MESSAGE))
+        ))
         app.run_polling(allowed_updates=["message"])
