@@ -64,6 +64,7 @@ class DemoMonitoring(TelegramMonitoring):
     def __init__(self, execution, heartbeat, chat):
         super().__init__(execution.monitor, execution.source, heartbeat, chat)
         self.execution = execution
+        self.environment = "demo"
         self.notification_label = "🧪 DEMO\n"
 
     async def sync(self):
@@ -170,8 +171,9 @@ def run(config_path: Path, monitor_path: Path, state: Path):
                              f"{'Adopted' if p['adopted'] else 'Observed'}\n" +
                              "\n".join(protection_lines(algo, p["symbol"], p["side"], latest["mode"])))
             status = monitoring.status(*execution.monitor.read_status())
-            for i in range(0, max(len(lines), 1), 12):
-                await update.message.reply_text("🧪 DEMO\n" + status + "\n" + ("\n".join(lines[i:i+12]) or "Chưa thấy vị thế."))
+            body = "🧪 DEMO\n" + status + "\n\n" + ("\n\n".join(lines) or "Chưa thấy vị thế.")
+            for i in range(0, len(body), 3900):
+                await update.message.reply_text(body[i:i+3900])
 
         async def balance_command(update, context):
             with store.transaction() as db:

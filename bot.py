@@ -56,7 +56,7 @@ def normalize_symbol(sym):
     return sym.replace("/", "").split(":")[0].upper()
 
 
-async def positions(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def positions(update: Update, context: ContextTypes.DEFAULT_TYPE, *, monitoring=None):
     rows = await get_positions()
     title = f"📊 <b>Vị thế đang mở · {len(rows)}</b>\n<i>TESTNET · Futures Demo</i>"
     if not rows:
@@ -82,6 +82,8 @@ async def positions(update: Update, context: ContextTypes.DEFAULT_TYPE):
         block = position.detail() + "\n" + "\n".join(
             protection_lines(algo, position.symbol, position.side, info.get("positionSide", "BOTH"))
         )
+        if monitoring:
+            block += monitoring.position_suffix(position.symbol, position.side, position.quantity)
         if len(chunk) + len(block) + 2 > 3900:
             await update.message.reply_text(chunk, parse_mode="HTML")
             chunk = title
@@ -273,6 +275,7 @@ def create_read_monitor(environment, state, config_path, chat):
         from ath.live.adapters import BinanceSource
         source = BinanceSource(PortfolioMarginReader(key, secret), config)
     handler = TelegramMonitoring(Monitor(store, config), source, Heartbeat(state), chat)
+    handler.environment = environment
     handler.notification_label = "🧪 DEMO\n" if demo else ""
     return handler
 
@@ -386,9 +389,11 @@ def main():
         client = get_binance_client()
         async def demo_help(update, context):
             await update.message.reply_text(read_help("TESTNET · Futures Demo", monitoring=monitoring is not None))
+        async def demo_positions(update, context):
+            await positions(update, context, monitoring=monitoring)
         help_handler = demo_help
         commands = (
-            ("balance", balance), ("positions", positions), ("livepnl", live_pnl),
+            ("balance", balance), ("positions", demo_positions), ("livepnl", live_pnl),
             ("get_current_price", get_current_price),
         )
     if monitoring:

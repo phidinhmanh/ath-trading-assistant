@@ -106,6 +106,21 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(restored["id"], original_id)
             self.assertEqual(Decimal(restored["risk"]), Decimal(20))
             self.assertEqual(evaluate(restored, snapshot, Config())["r"], Decimal("0.5"))
+            from ath.live.telegram import TelegramMonitoring as Handler
+            renderer = Handler(monitor, Mock(), Mock(), 123)
+            renderer.environment = "demo"
+            with patch("ath.live.telegram.now_ms", return_value=100000):
+                text = renderer.status(*monitor.read_status())
+                suffix = renderer.position_suffix("BTCUSDT", "LONG", Decimal("0.002"))
+            self.assertIn("InitialRisk: 20.00 USDT", text)
+            self.assertIn("R: 0.50", text)
+            self.assertIn("Coverage: NONE", text)
+            self.assertIn("Alert: SHADOW", text)
+            self.assertIn("MAE/MFE", text)
+            self.assertIn("SL/ATR: N/A", text)
+            self.assertNotIn("Portfolio Margin: UNKNOWN", text)
+            self.assertIn("InitialRisk: 20.00 USDT", suffix)
+            self.assertIn("Alert: SHADOW", reply.call_args.args[0])
             # An expired observation cannot overwrite the persisted baseline.
             with patch("ath.live.telegram.now_ms", return_value=300000):
                 await TelegramMonitoring.command(handler, update,

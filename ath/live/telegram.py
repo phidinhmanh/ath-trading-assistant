@@ -14,6 +14,37 @@ def now_ms():
     return time.time_ns() // 1_000_000
 
 
+def display_number(value, digits=2):
+    try:
+        number = Decimal(str(value))
+        if not number.is_finite():
+            return "N/A"
+        return format(number, f".{digits}f")
+    except (ValueError, ArithmeticError):
+        return "N/A"
+
+
+def position_summary(position):
+    p, values = position, position.get("metrics", {})
+    side = "BUY" if p["side"] == "LONG" else "SELL"
+    risk = Decimal(p["risk"]) if p.get("risk") else None
+    pnl = Decimal(p["row"]["pnl"])
+    r = pnl / risk if risk and risk > 0 else None
+    valid = p["quality"] == "VALID"
+    reasons = [f["reason"] for f in p.get("findings", {}).values()
+               if f.get("severity") in {"WATCH", "WARNING", "CRITICAL"}]
+    lines = [f"{'🟢' if p['side'] == 'LONG' else '🔴'} {p['symbol']} {side} · vòng đời {p['id']}",
+             f"{'Đã tiếp quản' if p['adopted'] else 'Đang theo dõi'} | {p['quality']} | Risk: {p.get('severity', 'UNKNOWN')}",
+             f"🛡️ Coverage: {p.get('coverage', 'UNKNOWN') if valid else 'UNKNOWN'}",
+             f"💰 PnL: {display_number(pnl)} USDT | InitialRisk: {display_number(risk)} USDT | R: {display_number(r) if valid else 'N/A'}",
+             f"📈 MAE/MFE quan sát (đoạn hiện tại): {display_number(values.get('mae'))}/{display_number(values.get('mfe'))} USDT",
+             f"↩️ Giveback: {display_number(Decimal(values['giveback']) * 100) + '%' if values.get('giveback') is not None else 'N/A'} ({values.get('giveback_state', 'UNKNOWN')})",
+             f"📏 SL/ATR: {display_number(values.get('atr_distance'))} | EWMA nhanh/chậm: {display_number(values.get('ewma'))}"]
+    if reasons:
+        lines.append("⚠️ " + ", ".join(reasons))
+    return "\n".join(lines)
+
+
 async def deliver_once(app, store, config, chat, label=""):
     rows = await asyncio.to_thread(claim, store, config, now_ms())
     if not rows:
@@ -106,13 +137,16 @@ class TelegramMonitoring:
                 display_side = "BUY" if side == "LONG" else "SELL"
                 result = (f"{symbol} {display_side} | vòng đời {position['id']} | "
                           f"{'Đã tiếp quản' if position['adopted'] else 'Đang theo dõi'} | "
-                          f"InitialRisk: {position['risk'] or 'N/A'} USDT")
+                          f"InitialRisk: {display_number(position['risk'])} USDT\n"
+                          f"Alert: {'đã bật theo policy' if self.monitor.config.notify else 'SHADOW — chỉ ghi nhận, chưa gửi Telegram'}\n"
+                          "Dùng /status để xem kết quả giám sát.")
             else:
                 result = ("SIDE = BUY hoặc SELL. Dùng /status, /sync, /adopt SYMBOL SIDE [RISK_USDT], "
                           "/release SYMBOL SIDE, /risk SYMBOL SIDE RISK_USDT, /ack ALERT_ID")
         except (ValueError, ArithmeticError) as exc:
             result = str(exc) or "Tham số không hợp lệ"
-        await message.reply_text(result)
+        for start in range(0, max(len(result), 1), 3900):
+            await message.reply_text(result[start:start + 3900])
 
     def status(self, snapshot, positions):
         cm = snapshot.get("cm")
@@ -134,8 +168,15 @@ class TelegramMonitoring:
         health = (f"Portfolio Margin: {data.get('accountStatus', 'UNKNOWN')} | "
                   f"uniMMR {'ratio' if self.monitor.config.unimmr_verified else 'raw'}: "
                   f"{ratio if ratio is not None else 'N/A'} ({quality})")
+        if getattr(self, "environment", "live") == "demo":
+            health = "🧪 Futures Demo: uniMMR/Portfolio Margin không áp dụng."
+        alert = "🔔 Alert: đã bật theo policy" if self.monitor.config.notify else "🔕 Alert: SHADOW — chỉ ghi nhận, chưa gửi Telegram"
+        blocks = [position_summary(p) for p in list(positions.values())[:5]]
+        if len(positions) > 5:
+            blocks.append(f"Còn {len(positions) - 5} vị thế; xem /positions.")
         return (f"{state} | UM: {len(positions)} | COIN-M: {cm_label}\n"
-                f"Lần đọc vị thế hợp lệ: {time_label} | Nguồn lỗi: {errors}\n{health}")
+                f"Lần đọc vị thế hợp lệ: {time_label} | Nguồn lỗi: {errors}\n{health}\n{alert}\n"
+                "N/A: thiếu dữ liệu hoặc tham số; không đồng nghĩa an toàn.\n\n" + "\n\n".join(blocks))
 
     def position_suffix(self, symbol, side, quantity):
         status, positions = self.monitor.read_status()
@@ -144,5 +185,4 @@ class TelegramMonitoring:
                 or now_ms() - status.get("at", 0) > self.monitor.config.stale * 1000
                 or quantity != Decimal(p["row"]["quantity"])):
             return "\n🕓 <i>Chưa đối soát trạng thái giám sát</i>"
-        name = "Đã tiếp quản" if p["adopted"] else "Đang theo dõi"
-        return f"\n🔎 <b>{name}</b> | {escape(p['severity'])} | vòng đời {p['id']}"
+        return "\n🔎 " + escape(position_summary(p))

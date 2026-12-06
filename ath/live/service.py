@@ -3,7 +3,7 @@ import json
 import threading
 
 from .alerts import acknowledge, decide, enqueue
-from .metrics import number
+from .metrics import number, evaluate
 from .overnight import sleep_period
 from .positions import key, reconcile
 from .risk import LEVELS, account_findings, finding, position_findings
@@ -71,6 +71,10 @@ class Monitor:
                 prior = {kind: Store.read(db, f"alert:{scope}:{kind}", {}).get("severity")
                          for kind in ("Loss", "Stop", "Profit", "Market")}
                 results = position_findings(position, snapshot, config, prior)
+                position["metrics"] = ({name: str(value) if hasattr(value, "is_finite") else value
+                                        for name, value in evaluate(position, snapshot, config).items()}
+                                       if position["quality"] == "VALID" else {})
+                position["findings"] = results
                 position["coverage"] = results.get("Protection", {}).get("reason", "PROTECTION_UNKNOWN").removeprefix("PROTECTION_")
                 severity = [item["severity"] for item in results.values() if item["severity"]]
                 position["severity"] = max(severity, key=LEVELS.get) if severity else "UNKNOWN"

@@ -76,6 +76,8 @@ docker run -d --name ath-demo-trading --init --env-file .env --mount source=ath-
 
 ## Lệnh Telegram
 
+Sau `/adopt`, `/status` và `/sync` hiển thị theo vị thế: Coverage, PnL, InitialRisk, R, MAE/MFE quan sát của đoạn hiện tại, Giveback, ATR Distance, EWMA và reason codes của rủi ro đang nổi bật. `/positions` cũng bổ sung kết quả Monitor khi đã bật. Chỉ số thiếu dữ liệu/tham số hiển thị N/A; không được hiểu là an toàn. Status ghi rõ Alert SHADOW hoặc đã bật theo policy; Demo ghi uniMMR không áp dụng. InitialRisk hiển thị dạng số thập phân thay vì ký hiệu khoa học.
+
 Mọi bot có `/help`, `/balance`, `/positions`, `/livepnl`. `/positions` hiển thị BUY/SELL, lượng hợp đồng, Entry, Mark, PnL và giá thanh lý; Demo bổ sung TP/SL. Không đọc được bảo vệ hiển thị **Chưa xác minh**, không suy ra **Chưa đặt**.
 
 Live Monitoring thêm `/status`, `/sync`, `/adopt`, `/release`, `/risk`, `/ack`. Bot Demo Trading dùng `/market`, `/limit`, `/tp`, `/sl`, `/confirm`, `/order`; xem `/help` của đúng bot để có cú pháp hiện hành. `ACCEPTED` không có nghĩa `FILLED`; lệnh `UNKNOWN` không tự gửi lại. Bot chỉ đọc từ chối lệnh giao dịch.
