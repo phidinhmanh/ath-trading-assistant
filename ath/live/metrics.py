@@ -82,6 +82,7 @@ def evaluate(position, snapshot, config):
         "giveback": (mfe - pnl) / mfe if minimum and mfe >= minimum else None,
         "giveback_state": "UNKNOWN" if minimum is None else "ARMED" if mfe >= minimum else "NOT_ARMED",
         "r": pnl / risk if risk and risk > 0 else None,
+        "atr": market["atr"] if market else None,
         "atr_distance": direction * (mark - trigger) / market["atr"]
         if market and market["atr"] > 0 and mark and trigger and trigger > 0 else None,
         "ewma": market["ratio"] if market else None,

@@ -7,6 +7,7 @@ from .overnight import owner_timezone
 
 @dataclass(frozen=True)
 class Config:
+    environment: str | None = None
     version: str = "shadow-v1"
     poll: int = 30
     stale: int = 120
@@ -32,6 +33,8 @@ class Config:
     @classmethod
     def load(cls, path: Path | None):
         config = cls(**json.loads(path.read_text(encoding="utf-8"))) if path else cls()
+        if config.environment not in (None, "demo", "live"):
+            raise ValueError("Monitoring policy environment must be demo or live")
         owner_timezone(config.zone)
         if (not re.fullmatch(r"[a-zA-Z0-9_.-]+", config.version)
                 or min(config.poll, config.stale, config.weight, config.weight_minute,

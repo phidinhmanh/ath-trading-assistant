@@ -39,7 +39,8 @@ def position_summary(position):
              f"💰 PnL: {display_number(pnl)} USDT | InitialRisk: {display_number(risk)} USDT | R: {display_number(r) if valid else 'N/A'}",
              f"📈 MAE/MFE quan sát (đoạn hiện tại): {display_number(values.get('mae'))}/{display_number(values.get('mfe'))} USDT",
              f"↩️ Giveback: {display_number(Decimal(values['giveback']) * 100) + '%' if values.get('giveback') is not None else 'N/A'} ({values.get('giveback_state', 'UNKNOWN')})",
-             f"📏 SL/ATR: {display_number(values.get('atr_distance'))} | EWMA nhanh/chậm: {display_number(values.get('ewma'))}"]
+             f"📏 SL/ATR: {display_number(values.get('atr_distance'))} | ATR14 (1m · Mark): {display_number(values.get('atr'))} USDT",
+             f"🌊 EWMA nhanh/chậm: {display_number(values.get('ewma'))}"]
     if reasons:
         lines.append("⚠️ " + ", ".join(reasons))
     return "\n".join(lines)

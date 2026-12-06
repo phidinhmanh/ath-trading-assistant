@@ -19,6 +19,7 @@ RUN groupadd --gid 10001 ath \
 # Copy only runtime code; credentials and local databases never enter the image.
 COPY bot.py portfolio_margin.py ./
 COPY ath/ ./ath/
+COPY config/monitor-demo.json ./config/monitor-demo.json
 COPY LICENSE NOTICE ./
 
 USER 10001:10001

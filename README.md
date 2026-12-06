@@ -76,6 +76,10 @@ docker run -d --name ath-demo-trading --init --env-file .env --mount source=ath-
 
 ## Lệnh Telegram
 
+Để bật preset thông báo **Demo đã kiểm thử logic**, đặt `ATH_MONITOR_CONFIG=/app/config/monitor-demo.json` cùng `ATH_MONITORING=true`, `ATH_ENVIRONMENT=demo` trên Railway/Docker rồi restart. File đã nằm trong image; chạy trực tiếp tại thư mục repo thì dùng `ATH_MONITOR_CONFIG=config/monitor-demo.json`. Preset bật notify, không bật giao dịch; có ngưỡng, cooldown, repeat và retry. Xem [ngưỡng, bằng chứng và giới hạn](docs/business-context/testing/DEMO-NOTIFICATIONS-V1.md). Không dùng preset này cho Live. `/status` phải hiện Alert đã bật theo policy. Khi không có event mới hoặc chưa tới kỳ nhắc lại, bot sẽ im lặng.
+
+ATR hiển thị là Wilder 14 trên nến Mark một phút đã đóng. True Range lấy lớn nhất của high-low, |high-close trước|, |low-close trước|; seed trung bình 14 TR rồi làm mượt `(13 × ATR trước + TR mới) / 14`. SL/ATR dùng `(Mark-SL)/ATR` cho BUY, `(SL-Mark)/ATR` cho SELL; ATR một phút nhỏ hoặc SL rất xa có thể làm tỷ lệ rất cao. Không thể suy ra xác suất an toàn từ tỷ lệ này.
+
 Sau `/adopt`, `/status` và `/sync` hiển thị theo vị thế: Coverage, PnL, InitialRisk, R, MAE/MFE quan sát của đoạn hiện tại, Giveback, ATR Distance, EWMA và reason codes của rủi ro đang nổi bật. `/positions` cũng bổ sung kết quả Monitor khi đã bật. Chỉ số thiếu dữ liệu/tham số hiển thị N/A; không được hiểu là an toàn. Status ghi rõ Alert SHADOW hoặc đã bật theo policy; Demo ghi uniMMR không áp dụng. InitialRisk hiển thị dạng số thập phân thay vì ký hiệu khoa học.
 
 Mọi bot có `/help`, `/balance`, `/positions`, `/livepnl`. `/positions` hiển thị BUY/SELL, lượng hợp đồng, Entry, Mark, PnL và giá thanh lý; Demo bổ sung TP/SL. Không đọc được bảo vệ hiển thị **Chưa xác minh**, không suy ra **Chưa đặt**.

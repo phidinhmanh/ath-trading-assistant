@@ -91,6 +91,8 @@ def run(config_path: Path, monitor_path: Path, state: Path):
         raise ValueError("Demo requires Owner Private Chat")
     demo = DemoConfig.load(config_path)
     policy = Config.load(monitor_path)
+    if policy.environment not in (None, "demo"):
+        raise ValueError("Live monitoring policy cannot be used for Demo")
     if not policy.notify or policy.thresholds.get("missing_protection") != "CRITICAL":
         raise ValueError("Demo entry requires configured delivery and CRITICAL missing-protection policy")
     if policy.unimmr_verified or "unimmr" in policy.thresholds:

@@ -252,6 +252,8 @@ def create_read_monitor(environment, state, config_path, chat):
     from ath.live.telegram import TelegramMonitoring
     from ath.live.watchdog import Heartbeat
     config = Config.load(config_path)
+    if config.environment is not None and config.environment != environment:
+        raise ValueError("Monitoring policy belongs to the other environment")
     demo = environment == "demo"
     prefix = "BINANCE_TESTNET" if demo else "BINANCE"
     key, secret = os.getenv(prefix + "_API_KEY"), os.getenv(prefix + "_API_SECRET")

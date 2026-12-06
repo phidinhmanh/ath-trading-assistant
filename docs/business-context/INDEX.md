@@ -3,6 +3,8 @@
 Purpose: Ghi nhận cách bot Telegram điều khiển giao dịch Binance Futures và những điểm cần chủ dự án xác nhận.
 Docs language: vi
 
+- [Policy thông báo Demo V1, kiểm chứng và cách bật](testing/DEMO-NOTIFICATIONS-V1.md).
+
 Đây là bộ tài liệu Tier 2, đối chiếu mã nguồn ngày 2026-12-05 và bổ sung đề xuất ATH do người dùng cung cấp cùng ngày. BR-TRADE là hành vi `observed`; BR-ATH và INV là yêu cầu `proposed`, chưa được phê duyệt hoặc triển khai. Chỉ bổ sung tài liệu; hành vi phần mềm giữ nguyên. Không dùng hành vi observed làm yêu cầu đúng mặc định.
 
 - [Hướng dẫn dự án](../../README.vi.md): cài đặt, cấu hình, lệnh và giới hạn.
