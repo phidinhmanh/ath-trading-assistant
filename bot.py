@@ -189,6 +189,17 @@ async def legacy_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(read_help("TESTNET · Futures Demo"))
 
 
+async def monitoring_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "Bot này chưa bật Monitoring nên không thể tiếp quản vị thế. "
+        "Demo chỉ đọc mặc định không có /adopt. Dùng bot Demo Trading có Monitor "
+        "(--demo-trading --demo-config DEMO.json --monitor-config MONITOR.json), "
+        "hoặc Live Monitoring (--environment live --monitor). "
+        "Khi Monitoring đã bật: /sync rồi /adopt BTCUSDT BUY 20. "
+        "20 là InitialRisk USDT, không phải số tiền mở lệnh."
+    )
+
+
 def resolve_environment(environment, *, portfolio_margin=False, demo_trading=False):
     """Resolve startup mode; an environment never enables execution by itself."""
     if portfolio_margin and demo_trading:
@@ -342,6 +353,13 @@ def main():
     if monitoring:
         commands += tuple((name, monitoring.command)
                           for name in ("status", "sync", "adopt", "release", "risk", "ack"))
+        application.add_handler(CommandHandler("adpot", monitoring.command,
+                                              filters=filters.UpdateType.MESSAGE))
+    else:
+        application.add_handler(CommandHandler(
+            ("status", "sync", "adopt", "adpot", "release", "risk", "ack"),
+            monitoring_unavailable, filters=filters.UpdateType.MESSAGE,
+        ))
     for command, handler in (("start", help_handler), ("help", help_handler), *commands):
         menu_names.append(command)
         application.add_handler(CommandHandler(command, handler, filters=filters.UpdateType.MESSAGE))

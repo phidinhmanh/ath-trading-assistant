@@ -1,12 +1,31 @@
 import unittest
 import os
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_adopt_alias_and_buy_sell_reach_monitor_with_internal_side(self):
+        from ath.live.telegram import TelegramMonitoring
+        monitor = Mock()
+        monitor.mutate_position.return_value = {"id": 7, "adopted": True, "risk": "20"}
+        handler = SimpleNamespace(monitor=monitor)
+        for command, public, internal in (("adopt", "BUY", "LONG"), ("adpot", "SELL", "SHORT")):
+            message = SimpleNamespace(text=f"/{command} BTCUSDT {public} 20", reply_text=AsyncMock())
+            update = SimpleNamespace(message=message, effective_user=SimpleNamespace(id=123))
+            await TelegramMonitoring.command(handler, update,
+                                            SimpleNamespace(args=["BTCUSDT", public, "20"]))
+            call = monitor.mutate_position.call_args.args
+            self.assertEqual(call[:3], ("adopt", "BTCUSDT", internal))
+            self.assertIn("Đã tiếp quản", message.reply_text.call_args.args[0])
+
+    async def test_disabled_monitoring_explains_adopt_instead_of_generic_help(self):
+        reply = AsyncMock()
+        await bot.monitoring_unavailable(SimpleNamespace(message=SimpleNamespace(reply_text=reply)), None)
+        self.assertIn("chưa bật Monitoring", reply.call_args.args[0])
+
     async def test_telegram_tokens_are_isolated_without_fallback(self):
         with patch.dict(os.environ, {"TELEGRAM_DEMO_BOT_TOKEN": "demo-token"}, clear=True):
             self.assertEqual(bot.telegram_token_for("demo"), "demo-token")

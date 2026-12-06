@@ -24,6 +24,8 @@ Binance Futures Demo dùng enable_demo_trading(True) trong CCXT. /balance trả 
 
 ## Cấu hình môi trường ATH — 2026-12-06
 
+Adopt routing update — Approved by: user, in-session, 2026-12-06. Khi chưa bật Monitoring, /adopt và bí danh /adpot báo rõ không khả dụng thay vì rơi vào help. Các lệnh /adopt, /release, /risk trong Monitor nhận BUY/SELL và LONG/SHORT, chuẩn hóa nội bộ LONG/SHORT. Không tự bật giám sát hoặc đường ghi giao dịch. Kiểm chứng tests/test_bot_entrypoint.py: alias và chiều được chuyển đúng vào mutate_position; chế độ không Monitor trả lý do cụ thể.
+
 Chẩn đoán lỗi — Approved by: user, in-session, 2026-12-06. Handler ghi log chi tiết đã che credentials: tên thao tác (không kèm tham số), môi trường, loại lỗi, thông báo, endpoint không query, status gợi ý, causes và code frames không locals. Không thay đổi quyền hoặc retry/gửi lệnh. tests/test_diagnostics.py kiểm chứng thông báo restricted-location còn đọc được trong khi key, token, signature bị che. Không thể khẳng định HTTP status nếu exception không có dữ liệu; không ghi response tài khoản hoặc request headers để chẩn đoán.
 
 Token isolation update — Approved by: user, in-session, 2026-12-06. Demo chỉ đọc và Demo Trading cùng dùng TELEGRAM_DEMO_BOT_TOKEN, không yêu cầu token Live. Live dùng TELEGRAM_BOT_TOKEN. Thiếu token đúng môi trường phải dừng, không fallback; hai token khi cùng cấu hình phải khác nhau. Bản Demo chỉ đọc trước đây dùng token chính cần chuyển biến cấu hình và restart. tests/test_bot_entrypoint.py kiểm chứng Demo không có token Live vẫn hợp lệ và thiếu token Demo không được lấy token Live thay thế.

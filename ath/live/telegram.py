@@ -79,6 +79,8 @@ class TelegramMonitoring:
     async def command(self, update, context):
         message = update.message
         command = message.text.split()[0].split("@")[0].lower()
+        if command == "/adpot":
+            command = "/adopt"
         args = context.args
         try:
             if command == "/sync" and not args:
@@ -94,17 +96,19 @@ class TelegramMonitoring:
                   or (command == "/release" and len(args) == 2)
                   or (command == "/risk" and len(args) == 3)):
                 symbol, side = (token.upper() for token in args[:2])
+                side = {"BUY": "LONG", "SELL": "SHORT"}.get(side, side)
                 if side not in {"LONG", "SHORT"}:
-                    raise ValueError("Side phải là LONG hoặc SHORT")
+                    raise ValueError("Side phải là BUY hoặc SELL (cũng nhận LONG/SHORT)")
                 position = self.monitor.mutate_position(
                     command[1:], symbol, side, update.effective_user.id, now_ms(),
                     args[2] if len(args) == 3 else None,
                 )
-                result = (f"{symbol} {side} | vòng đời {position['id']} | "
+                display_side = "BUY" if side == "LONG" else "SELL"
+                result = (f"{symbol} {display_side} | vòng đời {position['id']} | "
                           f"{'Đã tiếp quản' if position['adopted'] else 'Đang theo dõi'} | "
                           f"InitialRisk: {position['risk'] or 'N/A'} USDT")
             else:
-                result = ("Dùng /status, /sync, /adopt SYMBOL SIDE [RISK_USDT], "
+                result = ("SIDE = BUY hoặc SELL. Dùng /status, /sync, /adopt SYMBOL SIDE [RISK_USDT], "
                           "/release SYMBOL SIDE, /risk SYMBOL SIDE RISK_USDT, /ack ALERT_ID")
         except (ValueError, ArithmeticError) as exc:
             result = str(exc) or "Tham số không hợp lệ"

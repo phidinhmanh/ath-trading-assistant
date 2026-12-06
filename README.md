@@ -78,6 +78,8 @@ Mọi bot có `/help`, `/balance`, `/positions`, `/livepnl`. `/positions` hiển
 
 Live Monitoring thêm `/status`, `/sync`, `/adopt`, `/release`, `/risk`, `/ack`. Bot Demo Trading dùng `/market`, `/limit`, `/tp`, `/sl`, `/confirm`, `/order`; xem `/help` của đúng bot để có cú pháp hiện hành. `ACCEPTED` không có nghĩa `FILLED`; lệnh `UNKNOWN` không tự gửi lại. Bot chỉ đọc từ chối lệnh giao dịch.
 
+`/adopt BTCUSDT BUY 20` tiếp quản vị thế BUY đã được đối soát và ghi InitialRisk 20 USDT; SELL cũng được nhận, tương thích LONG/SHORT. `/adpot` được nhận như bí danh sửa lỗi gõ. Demo chỉ đọc mặc định chưa có Monitoring: các lệnh này trả thông báo chưa bật Monitoring cùng hướng dẫn chạy đúng chế độ, không trả `/help` chung và không tự bật thực thi.
+
 Chạy đồng thời Live và Demo phải dùng hai token Telegram riêng (`TELEGRAM_BOT_TOKEN` và `TELEGRAM_DEMO_BOT_TOKEN`). Demo không fallback sang Live. Có khóa executor theo phạm vi; không chạy hai poller cùng token.
 
 ## Kiểm thử và giới hạn
