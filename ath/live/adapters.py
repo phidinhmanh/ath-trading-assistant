@@ -171,6 +171,9 @@ class BinanceSource:
                     continue
                 rows[ident] = dict(symbol=symbol, side=side, mode=mode, quantity=str(abs(amount)),
                                    pnl=str(number(row["unRealizedProfit"])), mark=row.get("markPrice"))
+                entry = optional(row.get("entryPrice"))
+                if entry is not None and entry > 0:
+                    rows[ident]["entry"] = str(entry)
             except (KeyError, ValueError, ArithmeticError, TypeError):
                 if symbol:
                     mode = row.get("positionSide")

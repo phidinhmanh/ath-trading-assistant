@@ -124,6 +124,9 @@ class DemoSource(BinanceSource):
             if value.isdecimal():
                 self.order_headers[seconds] = (int(value), self.clock())
 
+    def check_order_budget(self):
+        self._order_budget()
+
     def submit(self, payload, client_id):
         kind = payload["type"]
         if kind in ENTRY:

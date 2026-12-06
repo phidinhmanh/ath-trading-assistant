@@ -2,6 +2,7 @@
 import hashlib
 import json
 
+from .metrics import optional
 from .overnight import sleep_period
 from .risk import LEVELS
 from .store import Store
@@ -10,6 +11,74 @@ from .store import Store
 def enqueue(db, event_id, severity, body, due):
     db.execute("INSERT OR IGNORE INTO outbox (id,severity,body,status,due) VALUES (?,?,?,?,?)",
                (event_id, severity, body, "PENDING", due))
+
+
+NOTICE_LEVELS = {
+    "CRITICAL": "🔴 Cần kiểm tra ngay",
+    "WARNING": "🟠 Cảnh báo",
+    "WATCH": "🔵 Theo dõi",
+}
+
+
+def alert_target(scope):
+    if scope == "ACCOUNT":
+        return "Tài khoản"
+    parts = scope.split(":")
+    return " ".join(parts[:2]) if len(parts) == 3 else scope
+
+
+def alert_body(level, scope, kind, reason, action, event_id, values):
+    target = alert_target(scope)
+    title = NOTICE_LEVELS.get(level, "🔵 Thông báo")
+    titles = {
+        "PROTECTION_NONE": "Chưa có Stop Loss bảo vệ vị thế này. Xem /positions để kiểm tra lệnh bảo vệ.",
+        "PROTECTION_PARTIAL": "Stop Loss chỉ bảo vệ một phần vị thế. Xem /positions để kiểm tra lượng còn thiếu.",
+        "PROTECTION_FULL": "Đã xác minh Stop Loss bảo vệ toàn bộ vị thế.",
+        "PROFIT_THRESHOLD": "Lợi nhuận chưa thực hiện đã giảm từ đỉnh quan sát. Đây là cảnh báo Giveback.",
+        "LOSS_THRESHOLD": "Lỗ đang ở mức cảnh báo theo InitialRisk. Xem /positions.",
+        "STOP_THRESHOLD": "Giá đang ở gần mức kích hoạt Stop Loss. Xem /positions.",
+        "SL_DATA_UNKNOWN": "Chưa kiểm tra được Stop Loss. Xem /status hoặc Binance.",
+        "ADVERSE_MOVE_FAST": "Giá đang đi nhanh theo hướng bất lợi. Xem /positions.",
+        "ADVERSE_MOVE_CONFIRMED": "Đã xác nhận giá biến động bất lợi. Xem /positions.",
+        "BINANCE_IP_BANNED": "Binance đang chặn yêu cầu. Kiểm tra /status.",
+        "MONITORING_SOURCE_DEGRADED": "Dữ liệu giám sát đang suy giảm. Xem /status.",
+        "MONITORING_SOURCES_OK": "ATH đã đọc được dữ liệu giám sát trở lại.",
+        "POSITION_DATA_STALE": "Dữ liệu vị thế đã cũ. Xem /status hoặc kiểm tra trực tiếp trên Binance.",
+        "POSITION_DATA_ERROR": "ATH chưa đọc được dữ liệu của vị thế này. Kiểm tra trên Binance.",
+        "POSITION_DATA_UNRESOLVED": "ATH chưa xác minh được vị thế sau lần đồng bộ. Xem /status.",
+        "POSITION_DATA_VALID": "ATH đã xác minh lại được dữ liệu của vị thế.",
+        "CM_NOT_MONITORED": "Tài khoản có vị thế COIN-M ngoài phạm vi ATH theo dõi. Kiểm tra trực tiếp trên Binance.",
+        "CM_FLAT": "Không còn thấy vị thế COIN-M ngoài phạm vi theo dõi.",
+        "ACCOUNT_STATUS": "Mức rủi ro tài khoản đã thay đổi. Xem /status và kiểm tra tài khoản trên Binance.",
+    }
+    fallback = {
+        "Protection": "Trạng thái bảo vệ vị thế đã thay đổi. Xem /positions.",
+        "Monitoring": "Dữ liệu giám sát đã thay đổi. Xem /status.",
+        "Market": "Tình trạng biến động giá đã thay đổi. Xem /positions.",
+    }
+    note = titles.get(reason, fallback.get(kind, "ATH phát hiện thay đổi. Xem /status để kiểm tra."))
+    if action == "RECOVERY":
+        title = "🟢 Đã phục hồi"
+        recovered = {
+            "PROFIT_THRESHOLD": "Giveback đã về dưới mức cảnh báo.",
+            "PROFIT_GIVEBACK_NOT_ARMED": "Điều kiện kích hoạt cảnh báo Giveback đã hết.",
+            "LOSS_THRESHOLD": "Lỗ đã giảm dưới mức cảnh báo.",
+            "STOP_THRESHOLD": "Giá đã ra khỏi vùng cảnh báo gần Stop Loss.",
+            "MARKET_NORMAL": "Biến động bất lợi đã giảm dưới mức cảnh báo.",
+            "ACCOUNT_STATUS": "Tài khoản đã ra khỏi mức cảnh báo theo chính sách giám sát.",
+        }
+        note = recovered.get(reason, titles.get(reason, "Điều kiện cảnh báo trước đó đã hết. Xem /status."))
+    elif reason == "PROFIT_THRESHOLD":
+        ratio = optional(values.get("value"))
+        if ratio is not None:
+            note = f"Lợi nhuận chưa thực hiện đã giảm {ratio:.1%} từ đỉnh quan sát. Xem /positions."
+    elif reason == "PROTECTION_PARTIAL":
+        ratio = optional(values.get("ratio"))
+        if ratio is not None:
+            note = f"Stop Loss hiện bảo vệ {ratio:.1%} khối lượng vị thế. Xem /positions để kiểm tra phần còn thiếu."
+    followup = " · Nhắc lại" if action == "REPEAT" else ""
+    ack = f"\nĐã xem: /ack {event_id}" if action != "RECOVERY" else ""
+    return f"{title} · {target}{followup}\n{note}{ack}"
 
 
 def decide(db, scope, kind, result, now, config):
@@ -54,7 +123,7 @@ def decide(db, scope, kind, result, now, config):
             previous["deferred"] = dict(record)
         else:
             queue_id = f"{event_id}:{action}:{now}" if action == "REPEAT" else event_id
-            body = f"{effective} | {scope} | {kind} | {result['reason']} | {action}\n/ack {event_id}"
+            body = alert_body(effective, scope, kind, result["reason"], action, event_id, result["values"])
             due = now if effective == "CRITICAL" else now + config.group_seconds * 1000
             enqueue(db, queue_id, effective, body, due)
             previous.update(last=now, deferred=None)
@@ -67,7 +136,7 @@ def decide(db, scope, kind, result, now, config):
         if now - previous.get("last", 0) >= config.cooldown.get(effective, 0) * 1000:
             if level != "NORMAL" and not previous.get("acked"):
                 enqueue(db, event_id, effective,
-                        f"{effective} | {scope} | {kind} | {pending['reason']}\n/ack {event_id}",
+                        alert_body(effective, scope, kind, pending["reason"], "CHANGE", event_id, pending.get("values", {})),
                         now + config.group_seconds * 1000)
                 record.update(delivery="QUEUED", queue_id=event_id)
                 previous["last"] = now

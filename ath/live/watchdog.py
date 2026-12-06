@@ -136,7 +136,9 @@ def main():
                     Store.decision(db, now, dict(action=event, scope="WATCHDOG"))
                     if config.notify:
                         enqueue(db, "watchdog:" + uuid4().hex, "CRITICAL",
-                                "ATH Monitoring | " + event, now)
+                                ("🔴 ATH đã mất tín hiệu giám sát. Kiểm tra bot và dữ liệu vị thế trực tiếp trên Binance."
+                                 if event == "HEARTBEAT_LOST"
+                                 else "🟢 ATH đã nhận lại tín hiệu giám sát. Dùng /status để kiểm tra dữ liệu vị thế."), now)
             if config.notify:
                 rows = claim(store, config, now, watchdog=True)
                 if rows:

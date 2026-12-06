@@ -5,33 +5,37 @@ import logging
 import os
 from pathlib import Path
 import sqlite3
+import time
 
-from telegram import Update
-from telegram.ext import Application, ApplicationHandlerStop, TypeHandler
+from telegram import InlineKeyboardMarkup, Message, Update
+from telegram.error import BadRequest
+from telegram.ext import Application, ApplicationHandlerStop, CallbackQueryHandler, TypeHandler
 
 from ath.live.adapters import SourceError
 from ath.command_menu import install_menu_handlers, register_command_menu
 from ath.diagnostics import log_failure
 from ath.live.config import Config
 from ath.live.service import Monitor
-from ath.live.telegram import TelegramMonitoring
+from ath.live.telegram import TelegramMonitoring, now_ms
 from ath.live.watchdog import Heartbeat
 from ath.storage import executor_lock
 from .adapter import DemoSource, Rejected
 from .config import DemoConfig
-from .execution import Execution, IntentStore
-from .protection import protection_lines, read_open_protection
+from .execution import Execution, IntentStore, positive
+from .position_view import button, position_detail, position_page, protection_comparison, sorted_positions
 
 LOG = logging.getLogger(__name__)
 COMMANDS = {"market": ("MARKET", 3), "limit": ("LIMIT", 4),
             "tp": ("TAKE_PROFIT_MARKET", 3), "sl": ("STOP_MARKET", 3)}
-POSITION_SIDE = {"BUY": "LONG", "SELL": "SHORT"}
+POSITION_SIDE = {"BUY": "LONG", "SELL": "SHORT", "LONG": "LONG", "SHORT": "SHORT"}
 HELP = (
     "🧪 ATH · USD-M Futures Demo\n"
     "/market BTCUSDT BUY 100 — Xem trước Market\n"
     "/limit BTCUSDT BUY 100 60000 — Xem trước Limit\n"
+    "Thêm TP=PRICE SL=PRICE ở cuối /market hoặc /limit để tạo Trade Plan.\n"
     "/tp BTCUSDT BUY 65000 — Xem trước TP cho vị thế BUY\n"
     "/sl BTCUSDT BUY 57000 — Xem trước SL cho vị thế BUY\n"
+    "/edit BTCUSDT LONG SL=57000 — Xem trước mức bảo vệ\n"
     "/confirm ID · /order ID · /positions · /balance · /status · /sync\n"
     "/config — Xem hoặc đổi giới hạn USDT mỗi lệnh mở\n"
     "/adopt · /release · /risk · /ack\n"
@@ -48,9 +52,17 @@ def describe(intent):
              f"Lifecycle: {intent.get('materialized_lifecycle') or intent['lifecycle'] or 'FLAT'}"]
     if intent.get("child_state"):
         lines.append(f"Algo child: {intent['child_state']} | Executed: {intent.get('executed') or 'N/A'}")
+    if "plan" in intent:
+        plan = intent["plan"]
+        lines.append(f"Trade Plan: {plan['state']} · SL {plan['prices']['SL']} · TP {plan['prices']['TP']}")
+        if plan.get("reason"):
+            lines.append(plan["reason"])
+        if plan["state"] == "PARTIAL_ENTRY":
+            lines.append("Phần Entry còn treo phải khớp hết hoặc được hủy trên Binance Demo trước khi đặt SL/TP.")
     if intent["state"] in {"SUBMITTING", "UNKNOWN"}:
         lines.append("Kết quả chưa xác định. Dùng /order để đối soát.")
     if intent["state"] == "PENDING_CONFIRMATION":
+        lines.append("Bản xem trước · chưa gửi lệnh lên Binance.")
         lines.append(f"Quantity: {payload.get('quantity') or intent['position_quantity']} | Mark: {intent['preview_mark']}")
         if intent["notional"] is not None:
             lines.append(f"Notional ước tính: {intent['notional']} USDT")
@@ -71,7 +83,7 @@ class DemoMonitoring(TelegramMonitoring):
 
     async def sync(self):
         async with self.sync_lock:
-            await asyncio.to_thread(self.execution.refresh)
+            await asyncio.to_thread(self.execution.sync_trade_plans)
             return []  # Decisions are persisted by Monitor.
 
     async def poll(self):
@@ -110,6 +122,8 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
         source = DemoSource(key, secret, policy, demo)
         execution = Execution(store, source, Monitor(store, policy), demo)
         monitoring = DemoMonitoring(execution, Heartbeat(state), chat)
+        view_session = execution.session[:12]
+        protection_cache = (None, 0.0, None)
 
         async def start(app):
             resolved = await app.bot.get_chat(chat)
@@ -151,15 +165,24 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
             try:
                 if command in COMMANDS:
                     kind, count = COMMANDS[command]
-                    if len(args) != count:
+                    protection = None
+                    if command in {"market", "limit"} and len(args) == count + 2:
+                        protection = {}
+                        for token in args[count:]:
+                            name, sep, value = token.partition("=")
+                            name = name.upper()
+                            if not sep or not value or name not in {"SL", "TP"} or name in protection:
+                                raise Rejected("Dùng TP=PRICE SL=PRICE, mỗi giá một lần.")
+                            protection[name] = value
+                    elif len(args) != count:
                         raise Rejected("Sai cú pháp. Xem /help")
                     amount = args[2] if command in {"market", "limit"} else None
-                    price = args[-1] if command != "market" else None
+                    price = args[count - 1] if command != "market" else None
                     side = POSITION_SIDE.get(args[1].upper())
                     if side is None:
                         raise Rejected("Nhập BUY hoặc SELL. Xem cú pháp tại /help")
                     intent = await asyncio.to_thread(execution.preview, kind, args[0].upper(),
-                                                     side, amount, price, owner, chat)
+                                                     side, amount, price, owner, chat, protection=protection)
                 else:
                     if len(args) != 1:
                         raise Rejected("Cần mã intent. Xem /help")
@@ -175,26 +198,140 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
                     ))
                 await update.message.reply_text(result)
             except Rejected as exc:
+                if command in {"tp", "sl"} and "Conflicting or unverified protective Algo order" in str(exc):
+                    try:
+                        proposed = positive(price, command)
+                    except Rejected as invalid:
+                        await update.message.reply_text(str(invalid))
+                        return
+                    await compare_protection(update.message, args[0].upper(), side,
+                                             {command.upper(): proposed})
+                    return
                 await update.message.reply_text(str(exc))
             except (SourceError, sqlite3.Error, KeyError, ValueError, ArithmeticError, TypeError):
                 await update.message.reply_text("Demo chưa đối soát được hoặc tham số không hợp lệ. Kiểm tra /order hoặc Binance Demo UI.")
 
+        def snapshot_fresh(status):
+            return (monitoring.monitor.ready and status.get("source_ok")
+                    and status.get("last_success") == status.get("at")
+                    and -5000 <= now_ms() - status.get("at", 0) <= policy.stale * 1000)
+
+        def read_positions_view():
+            nonlocal protection_cache
+            with execution.lock:
+                status, positions = execution.monitor.read_status()
+                fresh = snapshot_fresh(status)
+                algo = None
+                if positions and fresh:
+                    cached_at, read_at, cached = protection_cache
+                    now = time.monotonic()
+                    if cached_at == status.get("at") and now - read_at < 5:
+                        algo = cached
+                    else:
+                        try:
+                            algo = source.private("um/algo/openAlgoOrders", 40)
+                        except (SourceError, KeyError, ValueError, ArithmeticError, TypeError):
+                            pass
+                        protection_cache = (status.get("at"), now, algo)
+                return sorted_positions(positions), fresh, algo
+
+        async def render_positions(page=0):
+            positions, fresh, algo = await asyncio.to_thread(read_positions_view)
+            return position_page(positions, algo, fresh, view_session, page)
+
+        async def edit_view(query, text, markup):
+            try:
+                await query.edit_message_text(text, reply_markup=markup)
+            except BadRequest as exc:
+                if "message is not modified" not in str(exc).lower():
+                    raise
+
         async def positions_command(update, context):
-            _, positions = execution.monitor.read_status()
-            algo = (await asyncio.to_thread(read_open_protection, key, secret)) if positions else None
-            lines = []
-            for p in positions.values():
-                latest = p["row"]
-                side = "BUY" if p["side"] == "LONG" else "SELL"
-                lines.append(f"{p['symbol']} {side} | Qty {latest['quantity']} | "
-                             f"Coverage {p.get('coverage', 'UNKNOWN')} | InitialRisk {p['risk'] or 'N/A'} USDT | "
-                             f"{p['quality']} | {p.get('severity', 'UNKNOWN')} | "
-                             f"{'Adopted' if p['adopted'] else 'Observed'}\n" +
-                             "\n".join(protection_lines(algo, p["symbol"], p["side"], latest["mode"])))
-            status = monitoring.status(*execution.monitor.read_status())
-            body = "🧪 DEMO\n" + status + "\n\n" + ("\n\n".join(lines) or "Chưa thấy vị thế.")
-            for i in range(0, len(body), 3900):
-                await update.message.reply_text(body[i:i+3900])
+            text, markup = await render_positions()
+            await update.message.reply_text(text, reply_markup=markup)
+
+        async def compare_protection(message, symbol, side, targets):
+            positions, fresh, orders = await asyncio.to_thread(read_positions_view)
+            p = next((p for p in positions if p["symbol"] == symbol and p["side"] == side), None)
+            if not fresh or not p or p["quality"] != "VALID":
+                await message.reply_text("Chưa xác minh được vòng đời vị thế. Mở lại /positions.")
+                return
+            await message.reply_text(protection_comparison(p, orders, targets))
+
+        async def edit_command(update, context):
+            args = context.args
+            if len(args) not in (3, 4) or args[1].upper() not in POSITION_SIDE:
+                await update.message.reply_text("Dùng /edit SYMBOL LONG|SHORT TP=PRICE hoặc SL=PRICE.")
+                return
+            symbol, side = args[0].upper(), POSITION_SIDE[args[1].upper()]
+            targets = {}
+            try:
+                for token in args[2:]:
+                    name, sep, price = token.partition("=")
+                    name = name.upper()
+                    if not sep or name not in {"SL", "TP"} or name in targets:
+                        raise Rejected("Dùng TP=PRICE hoặc SL=PRICE, mỗi giá một lần.")
+                    targets[name] = positive(price, name)
+                if len(targets) == 2:
+                    await compare_protection(update.message, symbol, side, targets)
+                    return
+                name, price = next(iter(targets.items()))
+                kind = "STOP_MARKET" if name == "SL" else "TAKE_PROFIT_MARKET"
+                intent = await asyncio.to_thread(execution.preview, kind, args[0].upper(),
+                                                 side, None, format(price, "f"), owner, chat)
+                await update.message.reply_text(describe(intent))
+            except Rejected as exc:
+                if "Conflicting or unverified protective Algo order" in str(exc):
+                    await compare_protection(update.message, symbol, side, targets)
+                    return
+                await update.message.reply_text(str(exc) + "\nNếu đã có lệnh tương ứng, thay qua Binance Demo UI.")
+            except (SourceError, sqlite3.Error, KeyError, ValueError, ArithmeticError, TypeError):
+                await update.message.reply_text("Chưa xác minh được TP/SL trên Binance Demo.")
+
+        async def position_callback(update, context):
+            query = update.callback_query
+            if not isinstance(query.message, Message) or (update.effective_user.id, query.message.chat_id) != (owner, chat):
+                return
+            _, session, action, page_value, *params = query.data.split(":")
+            if session != view_session:
+                await query.answer("Màn hình đã cũ. Mở lại /positions.")
+                return
+            page = int(page_value)
+            await query.answer()
+            if action == "page" and not params:
+                await edit_view(query, *await render_positions(page))
+                return
+            back = InlineKeyboardMarkup([[button("‹ Vị thế", view_session, "page", page)]])
+            if action in {"market", "limit"} and not params:
+                template = "/market SYMBOL LONG NOTIONAL" if action == "market" else "/limit SYMBOL LONG NOTIONAL PRICE"
+                await edit_view(query, f"DEMO · {template}\nChiều: LONG/SHORT hoặc BUY/SELL. Lệnh cần /confirm.", back)
+                return
+            if len(params) != 1 or not params[0].isascii() or not params[0].isdigit():
+                return
+            status, positions = await asyncio.to_thread(execution.monitor.read_status)
+            p = next((position for position in positions.values() if str(position["id"]) == params[0]), None)
+            if not p:
+                await edit_view(query, "Vòng đời vị thế đã thay đổi. Mở lại /positions.", back)
+                return
+            fresh = snapshot_fresh(status) and p["quality"] == "VALID"
+            if action == "detail":
+                await edit_view(query, position_detail(p, policy.zone, fresh), back)
+            elif action in {"adopt", "release"}:
+                try:
+                    await asyncio.to_thread(execution.monitor.mutate_position, action, p["symbol"], p["side"],
+                                            owner, now_ms(), expected_lifecycle=p["id"])
+                except ValueError as exc:
+                    await edit_view(query, str(exc), back)
+                    return
+                await edit_view(query, *await render_positions(page))
+            elif action == "edit":
+                if not fresh or p["symbol"] not in demo.symbols:
+                    await edit_view(query, "Vị thế chưa đối soát hoặc ngoài phạm vi Demo. Mở lại /positions.", back)
+                    return
+                target = f"{p['symbol']} {p['side']}"
+                await edit_view(query, f"/edit {target} TP=PRICE hoặc SL=PRICE\n"
+                                      "Dùng các lệnh này khi chưa có TP/SL tương ứng. "
+                                      "Thay lệnh đang mở qua Binance Demo UI.", back)
 
         async def balance_command(update, context):
             with store.transaction() as db:
@@ -209,12 +346,15 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
         app = (Application.builder().token(token).post_init(start)
                .post_stop(monitoring.stop).post_shutdown(monitoring.stop).build())
         app.add_handler(TypeHandler(Update, guard), group=-1)
+        app.add_handler(CallbackQueryHandler(
+            position_callback, pattern=r"^demo:[0-9a-f]{12}:(?:market|limit|page|detail|adopt|release|edit):[0-9]{1,6}(?::[0-9]{1,20})?$"))
         app.add_error_handler(report_error)
         menu_names = install_menu_handlers(app, (
             (("help", "start"), help_command),
             ((*COMMANDS, "confirm", "order"), execution_command),
             (("config",), config_command),
+            (("edit",), edit_command),
             (("positions",), positions_command), (("balance",), balance_command),
             (("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack", "intel"), monitoring.command),
         ))
-        app.run_polling(allowed_updates=["message"])
+        app.run_polling(allowed_updates=["message", "callback_query"])

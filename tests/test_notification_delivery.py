@@ -42,8 +42,8 @@ class NotificationDeliveryTests(unittest.IsolatedAsyncioTestCase):
             request = opener.open.call_args.args[0]
             self.assertEqual(request.get_method(), "POST")
             body = parse_qs(request.data.decode())["text"][0]
-            self.assertIn("CRITICAL", body)
-            self.assertIn("PROTECTION_NONE", body)
+            self.assertIn("Cần kiểm tra ngay · BTCUSDT LONG", body)
+            self.assertIn("Chưa có Stop Loss", body)
             await deliver_once(self.app, Store(self.root.name), self.config, 123)
             self.assertEqual(opener.open.call_count, 1)
             event_id = next(r["id"] for r in self.records if r["kind"] == "Protection")
@@ -58,6 +58,8 @@ class NotificationDeliveryTests(unittest.IsolatedAsyncioTestCase):
              patch("ath.live.telegram.now_ms", return_value=160000):
             await deliver_once(self.app, self.monitor.store, self.config, 123)
         self.assertEqual(opener.open.call_count, 2)
+        repeat_body = parse_qs(opener.open.call_args.args[0].data.decode())["text"][0]
+        self.assertIn("Nhắc lại", repeat_body)
 
     async def test_telegram_429_honors_retry_after_then_sends(self):
         opener = Mock()

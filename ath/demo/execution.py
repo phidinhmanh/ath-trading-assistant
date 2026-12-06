@@ -50,6 +50,13 @@ class IntentStore(Store):
         return [json.loads(row["body"]) for row in db.execute(query, args)
                 if json.loads(row["body"]).get("blocking", True)]
 
+    @staticmethod
+    def active_plans(db):
+        rows = db.execute("""SELECT body FROM demo_intent
+            WHERE state IN ('ACCEPTED','SUBMITTING','UNKNOWN','REJECTED')
+            AND json_extract(body,'$.plan.state') NOT IN ('VERIFIED','FAILED','NO_ENTRY') ORDER BY rowid""")
+        return [json.loads(row["body"]) for row in rows]
+
 
 def positive(value, label):
     try:
@@ -275,12 +282,15 @@ class Execution:
                     notional=str(notional) if notional is not None else None, mark=str(mark),
                     exchange_at=state["exchange_at"])
 
-    def preview(self, kind, symbol, side, amount, price, owner, chat):
+    def preview(self, kind, symbol, side, amount, price, owner, chat, *, protection=None):
         if symbol not in self.config.symbols or side not in {"LONG", "SHORT"} or kind not in ENTRY | CONDITIONAL:
             raise Rejected("Unsupported symbol, side or order type")
         with self.lock:
             (status, positions), state = self.refresh(), self.source.fresh_state(symbol)
             prepared = self._prepare(kind, symbol, side, amount, price, state, status, positions)
+            if protection is not None:
+                from .trade_plan import prepare_protection
+                protection = prepare_protection(kind, side, price, state, protection)
             with self.store.transaction() as db:
                 self._check_blocking(db, symbol, kind, prepared["lifecycle"])
                 intent = dict(prepared, id="ath-" + uuid4().hex[:20], kind=kind, symbol=symbol,
@@ -288,6 +298,8 @@ class Execution:
                               session=self.session, expires=self.clock() + 60,
                               preview_mark=prepared["mark"], drift_bps=self.config.market_drift_bps,
                               state="PENDING_CONFIRMATION", blocking=True)
+                if protection is not None:
+                    intent["plan"] = dict(prices=protection, state="AWAIT_ENTRY", children={})
                 self.store.save(db, intent)
                 self.event(db, intent, "PREVIEW")
             return intent
@@ -317,6 +329,9 @@ class Execution:
                 (status, positions), state = self.refresh(), self.source.fresh_state(intent["symbol"])
                 updated = self._prepare(intent["kind"], intent["symbol"], intent["side"], intent["amount"],
                                         intent["price"], state, status, positions, intent)
+                if "plan" in intent:
+                    from .trade_plan import prepare_protection
+                    prepare_protection(intent["kind"], intent["side"], intent["price"], state, intent["plan"]["prices"])
             except (Rejected, SourceError, KeyError, ValueError, ArithmeticError, TypeError):
                 with self.store.transaction() as db:
                     self._invalidate(db, intent, "INVALIDATED")
@@ -338,17 +353,30 @@ class Execution:
                 if not changed:
                     return self._owned(db, ident, owner, chat)
                 self.event(db, intent, "SUBMITTING")
-            try:
-                order = self.source.submit(intent["payload"], ident)
-                self._exchange_result(intent, order, {}, {})
-            except Rejected as exc:
-                intent.update(state="REJECTED", blocking=False, reason=str(exc))
-            except (UnknownResult, SourceError, KeyError, TypeError, ValueError, ArithmeticError):
-                intent["state"] = "UNKNOWN"
+            return self.submit_committed(intent)
+
+    def submit_committed(self, intent):
+        try:
+            order = self.source.submit(intent["payload"], intent["id"])
+            self._exchange_result(intent, order, {}, {})
+        except Rejected as exc:
+            intent.update(state="REJECTED", blocking=False, reason=str(exc))
+        except (UnknownResult, SourceError, KeyError, TypeError, ValueError, ArithmeticError):
+            intent["state"] = "UNKNOWN"
+        with self.store.transaction() as db:
+            self.store.save(db, intent)
+            self.event(db, intent, "SUBMIT_RESULT")
+        return intent
+
+    def sync_trade_plans(self):
+        from .trade_plan import advance
+        with self.lock:
+            status, positions = self.refresh()
             with self.store.transaction() as db:
-                self.store.save(db, intent)
-                self.event(db, intent, "SUBMIT_RESULT")
-            return intent
+                plans = self.store.active_plans(db)
+            for intent in plans:
+                advance(self, intent, status, positions)
+            return status, positions
 
     def _invalidate(self, db, intent, state):
         intent.update(state=state, blocking=False)

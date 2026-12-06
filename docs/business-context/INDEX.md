@@ -3,6 +3,8 @@
 Purpose: Ghi nhận cách bot Telegram điều khiển giao dịch Binance Futures và những điểm cần chủ dự án xác nhận.
 Docs language: vi
 
+- [Giao diện Telegram và Trade Plan Demo](features/TELEGRAM-TRADING-UX.md).
+
 - [Advanced Position Intelligence P0 — BR-INTEL-001](strategies/ADVANCED-POSITION-INTELLIGENCE.md).
 - [Bằng chứng Intelligence P0](testing/INTELLIGENCE-P0.md).
 

@@ -29,6 +29,7 @@ DESCRIPTIONS = {
     "confirm": "Xác nhận mã lệnh đã xem trước",
     "order": "Xem và đối soát trạng thái lệnh",
     "config": "Xem và đổi giới hạn USDT mỗi lệnh Demo",
+    "edit": "Xem trước TP hoặc SL cho vị thế Demo",
 }
 
 

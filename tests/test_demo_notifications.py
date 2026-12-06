@@ -47,7 +47,7 @@ class DemoNotificationTests(unittest.TestCase):
         self.assertEqual((missing["severity"], missing["delivery"], missing["path"]),
                          ("CRITICAL", "QUEUED", "FAST"))
         rows = claim(self.monitor.store, self.config, 100000)
-        self.assertTrue(any("PROTECTION_NONE" in row["body"] for row in rows))
+        self.assertTrue(any("Chưa có Stop Loss" in row["body"] for row in rows))
         settle(self.monitor.store, rows, 100000, receipt="simulated-send")
         records = self.monitor.apply(snapshot(160000, orders=[stop("1")]))
         partial = next(r for r in records if r["kind"] == "Protection")
@@ -69,11 +69,27 @@ class DemoNotificationTests(unittest.TestCase):
         profit = next(r for r in records if r["kind"] == "Profit")
         self.assertEqual((profit["severity"], profit["delivery"]), ("WARNING", "QUEUED"))
         self.assertEqual(profit["values"]["value"], "0.4")
+        with self.monitor.store.transaction() as db:
+            body = db.execute("SELECT body FROM outbox WHERE id=?", (profit["queue_id"],)).fetchone()["body"]
+        self.assertIn("Cảnh báo · BTCUSDT LONG", body)
+        self.assertIn("đã giảm 40.0% từ đỉnh quan sát", body)
+        self.assertNotIn("PROFIT_THRESHOLD", body)
         snap = snapshot(pnl="0.01", orders=[stop()])
         position = new_position(next(iter(snap["positions"].values())), 100000, 1)
         position["row"]["pnl"] = "-1"
         finding = position_findings(position, snap, self.config, {})["Profit"]
         self.assertEqual(finding["reason"], "PROFIT_GIVEBACK_NOT_ARMED")
+
+    def test_verified_sl_recovery_is_clear_and_does_not_request_ack(self):
+        self.monitor.apply(snapshot(orders=[]))
+        records = self.monitor.apply(snapshot(130000, orders=[stop()]))
+        event = next(r for r in records if r["kind"] == "Protection")
+        self.assertEqual((event["reason"], event["action"]), ("PROTECTION_FULL", "RECOVERY"))
+        with self.monitor.store.transaction() as db:
+            body = db.execute("SELECT body FROM outbox WHERE id=?", (event["queue_id"],)).fetchone()["body"]
+        self.assertIn("Đã phục hồi · BTCUSDT LONG", body)
+        self.assertIn("Stop Loss bảo vệ toàn bộ", body)
+        self.assertNotIn("/ack", body)
 
     def test_atr_distance_and_directional_fast_path_long_short(self):
         def candles(last):

@@ -433,7 +433,7 @@ def main():
         ))
     menu_names = install_menu_handlers(application, (("start", help_handler), ("help", help_handler), *commands))
     application.add_handler(CommandHandler(
-        ("market", "limit", "tp", "sl", "confirm", "order"),
+        ("market", "limit", "tp", "sl", "confirm", "order", "edit"),
         trading_unavailable,
         filters=filters.UpdateType.MESSAGE,
     ))

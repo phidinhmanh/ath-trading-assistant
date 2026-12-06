@@ -35,6 +35,7 @@ class LocalTelegram(BaseRequest):
     def __init__(self):
         self.replies, self.methods = [], []
         self.menus = []
+        self.sent, self.edits = [], []
 
     @property
     def read_timeout(self):
@@ -61,7 +62,13 @@ class LocalTelegram(BaseRequest):
         elif operation == "setMyCommands":
             self.menus.append(params)
             result = True
+        elif operation == "answerCallbackQuery":
+            result = True
+        elif operation == "editMessageText":
+            self.edits.append(params)
+            result = True
         elif operation == "sendMessage":
+            self.sent.append(params)
             text = params["text"]
             self.replies.append(text)
             result = dict(message_id=len(self.replies), date=int(time.time()),

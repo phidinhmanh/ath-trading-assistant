@@ -143,12 +143,12 @@ class Monitor:
         state = Store.read(db, "sleep", {})
         if period == "pre" and state.get("pre") != day:
             state["pre"] = day
-            protections = [f"{r['scope']} {r['reason']}" for r in records if r["kind"] == "Protection"]
-            account = next(r for r in records if r["kind"] == "Account")
-            body = (f"Pre-Sleep | {len(positions)} UM positions | {account['reason']} "
-                    f"{account['values'].get('status') or ''}\n"
-                    f"Source errors: {', '.join(status['errors']) or 'none'}\n"
-                    + "\n".join(protections))
+            needs_review = len(positions) - sum(r["kind"] == "Protection" and r["reason"] == "PROTECTION_FULL"
+                                                for r in records)
+            body = (f"🌙 Kiểm tra trước giờ ngủ · {len(positions)} vị thế USD-M\n"
+                    f"{needs_review} vị thế thiếu SL đầy đủ hoặc chưa xác minh được bảo vệ.\n"
+                    + ("Dữ liệu giám sát đang có lỗi. Xem /status.\n" if status["errors"] else "")
+                    + "Xem /positions để kiểm tra từng vị thế.")
             if self.config.notify:
                 enqueue(db, "pre:" + day, "WATCH", body[:3700], now)
         elif period == "sleep":
@@ -163,18 +163,15 @@ class Monitor:
                     state["entries"] = (state.get("entries", []) + [summary])[-10:]
         elif state.get("night") and state.get("morning") != state["night"]:
             state["morning"] = state["night"]
-            body = (f"Morning Briefing | {len(positions)} UM positions\n"
-                    f"Changes: {state['changes']} | Deferred: {state['deferred']} | "
-                    f"Degraded checks: {state['degraded']}")
-            active = []
-            for row in db.execute("SELECT name,body FROM state WHERE name LIKE 'alert:%'"):
+            body = (f"☀️ Tóm tắt buổi sáng · {len(positions)} vị thế USD-M\n"
+                    f"Trong đêm: {state['changes']} thay đổi, {state['deferred']} thông báo tạm hoãn, "
+                    f"{state['degraded']} lần đồng bộ có lỗi.")
+            active = 0
+            for row in db.execute("SELECT body FROM state WHERE name LIKE 'alert:%'"):
                 alert = json.loads(row["body"])
                 if alert["severity"] != "NORMAL":
-                    scope, kind = row["name"].removeprefix("alert:").rsplit(":", 1)
-                    active.append(f"{scope} {kind}: {alert['severity']}" + (" (ACK)" if alert["acked"] else ""))
-            body += "\nCảnh báo còn mở: " + (", ".join(active) or "không")
-            if state.get("entries"):
-                body += "\nChuyển trạng thái gần nhất:\n" + "\n".join(state["entries"])
+                    active += 1
+            body += f"\nCòn {active} cảnh báo đang mở. Xem /status và /positions."
             if self.config.notify:
                 enqueue(db, "morning:" + state["night"], "WATCH", body[:3700], now)
         Store.write(db, "sleep", state)
@@ -183,7 +180,7 @@ class Monitor:
         with self.store.transaction() as db:
             return Store.read(db, "sync", {}), Store.read(db, "positions", {})
 
-    def mutate_position(self, action, symbol, side, owner, now, baseline=None):
+    def mutate_position(self, action, symbol, side, owner, now, baseline=None, *, expected_lifecycle=None):
         amount = number(baseline) if baseline is not None else None
         if amount is not None and amount <= 0:
             raise ValueError("Risk must be positive USDT")
@@ -193,7 +190,9 @@ class Monitor:
             position = positions.get(ident)
             if not position:
                 raise ValueError("Vị thế không tồn tại")
-            if action != "release":
+            if expected_lifecycle is not None and position["id"] != expected_lifecycle:
+                raise ValueError("Vòng đời vị thế đã thay đổi. Mở lại /positions.")
+            if action != "release" or expected_lifecycle is not None:
                 status = Store.read(db, "sync", {})
                 if (not self.ready or not status.get("source_ok")
                         or now - status.get("at", 0) > self.config.stale * 1000
