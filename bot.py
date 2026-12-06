@@ -22,7 +22,6 @@ BINANCE_TESTNET_API_KEY = os.getenv("BINANCE_TESTNET_API_KEY")
 BINANCE_TESTNET_API_SECRET = os.getenv("BINANCE_TESTNET_API_SECRET")
 BINANCE_MAINNET_API_KEY = os.getenv("BINANCE_API_KEY")
 BINANCE_MAINNET_API_SECRET = os.getenv("BINANCE_API_SECRET")
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -201,6 +200,16 @@ def resolve_environment(environment, *, portfolio_margin=False, demo_trading=Fal
     return selected
 
 
+def telegram_token_for(environment):
+    field = "TELEGRAM_DEMO_BOT_TOKEN" if environment == "demo" else "TELEGRAM_BOT_TOKEN"
+    token = os.getenv(field, "").strip()
+    if not token:
+        raise ValueError(f"Configure {field} for the {environment} environment")
+    if environment == "demo" and token == os.getenv("TELEGRAM_BOT_TOKEN", "").strip():
+        raise ValueError("Demo and Live must use separate Telegram bot tokens")
+    return token
+
+
 def main():
     global client
     parser = argparse.ArgumentParser(description="Owner-only Binance position queries")
@@ -220,6 +229,7 @@ def main():
         environment = resolve_environment(args.environment,
                                           portfolio_margin=args.portfolio_margin,
                                           demo_trading=args.demo_trading)
+        telegram_token = telegram_token_for(environment)
     except ValueError as exc:
         parser.error(str(exc))
     args.portfolio_margin = environment == "live"
@@ -241,7 +251,7 @@ def main():
         if not value.isascii() or not value.isdecimal() or int(value) <= 0:
             raise SystemExit(f"Configure {field} before starting ATH")
 
-    builder = Application.builder().token(TELEGRAM_TOKEN)
+    builder = Application.builder().token(telegram_token)
     monitoring = None
     if args.monitor:
         from ath.live.adapters import BinanceSource

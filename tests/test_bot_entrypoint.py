@@ -7,6 +7,19 @@ import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_telegram_tokens_are_isolated_without_fallback(self):
+        with patch.dict(os.environ, {"TELEGRAM_DEMO_BOT_TOKEN": "demo-token"}, clear=True):
+            self.assertEqual(bot.telegram_token_for("demo"), "demo-token")
+            with self.assertRaisesRegex(ValueError, "TELEGRAM_BOT_TOKEN"):
+                bot.telegram_token_for("live")
+        with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "live-token"}, clear=True):
+            self.assertEqual(bot.telegram_token_for("live"), "live-token")
+            with self.assertRaisesRegex(ValueError, "TELEGRAM_DEMO_BOT_TOKEN"):
+                bot.telegram_token_for("demo")
+        with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "same", "TELEGRAM_DEMO_BOT_TOKEN": "same"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "separate"):
+                bot.telegram_token_for("demo")
+
     async def test_conflict_log_distinguishes_polling_from_webhook(self):
         from telegram.error import Conflict
         for message, expected in (("terminated by other getUpdates request", "Another getUpdates"),

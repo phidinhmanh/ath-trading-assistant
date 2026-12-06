@@ -21,6 +21,8 @@ Copy-Item .env.example .env
 
 Chọn môi trường trong `.env`: `ATH_ENVIRONMENT=demo` hoặc `ATH_ENVIRONMENT=live`. Mặc định là `demo`; cả hai lựa chọn đều chỉ đọc. Live ở đây là **Portfolio Margin USDⓈ-M**, không phải tài khoản Futures thông thường. Thiếu khóa Live sẽ dừng, không chuyển sang Demo. Chọn môi trường không tự bật quyền giao dịch.
 
+Token Telegram cũng tách theo môi trường: `demo` chỉ dùng `TELEGRAM_DEMO_BOT_TOKEN` (cả chỉ đọc lẫn Demo Trading), không cần `TELEGRAM_BOT_TOKEN`; `live` chỉ dùng `TELEGRAM_BOT_TOKEN`. Thiếu token của môi trường đã chọn sẽ dừng, không fallback. Nếu cấu hình cả hai token thì phải khác nhau. Khi nâng cấp từ bản Demo chỉ đọc cũ, chuyển token của bot Demo sang biến `TELEGRAM_DEMO_BOT_TOKEN` và restart.
+
 `python bot.py --environment demo` hoặc `python bot.py --environment live` ghi đè lựa chọn trong `.env`. Các cờ cũ `--portfolio-margin` và `--demo-trading` vẫn chọn môi trường tương ứng và được ưu tiên hơn biến env. Kết hợp `--environment` trái với cờ chế độ sẽ bị từ chối. Muốn đổi môi trường phải dừng và chạy lại bot; không đổi qua Telegram khi đang chạy.
 
 ## Chạy
