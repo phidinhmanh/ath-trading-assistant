@@ -200,9 +200,8 @@ async def legacy_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def monitoring_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Bot này chưa bật Monitoring nên không thể tiếp quản vị thế. "
-        "Demo chỉ đọc mặc định không có /adopt. Dùng bot Demo Trading có Monitor "
-        "(--demo-trading --demo-config DEMO.json --monitor-config MONITOR.json), "
-        "hoặc Live Monitoring (--environment live --monitor). "
+        "Đặt ATH_MONITORING=true và restart, hoặc chạy với --monitor. "
+        "Không cần bật Demo Trading để dùng /adopt. "
         "Khi Monitoring đã bật: /sync rồi /adopt BTCUSDT BUY 20. "
         "20 là InitialRisk USDT, không phải số tiền mở lệnh."
     )
@@ -234,6 +233,50 @@ def telegram_token_for(environment):
     return token
 
 
+def env_bool(name, default=False):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    if value.strip().lower() not in {"true", "false"}:
+        raise ValueError(f"{name} must be true or false")
+    return value.strip().lower() == "true"
+
+
+def create_read_monitor(environment, state, config_path, chat):
+    from hashlib import sha256
+    from ath.live.config import Config
+    from ath.live.store import Store
+    from ath.live.service import Monitor
+    from ath.live.telegram import TelegramMonitoring
+    from ath.live.watchdog import Heartbeat
+    config = Config.load(config_path)
+    demo = environment == "demo"
+    prefix = "BINANCE_TESTNET" if demo else "BINANCE"
+    key, secret = os.getenv(prefix + "_API_KEY"), os.getenv(prefix + "_API_SECRET")
+    if not key or not secret:
+        raise ValueError(f"Both {environment} Binance credentials are required for Monitoring")
+    if demo and (config.unimmr_verified or "unimmr" in config.thresholds):
+        raise ValueError("Portfolio Margin uniMMR policy cannot be used for Demo")
+    store = Store(state)
+    field, other = ("demo_account_binding", "account_binding") if demo else ("account_binding", "demo_account_binding")
+    binding = sha256(key.encode()).hexdigest()
+    with store.transaction() as db:
+        if Store.read(db, other) is not None:
+            raise ValueError("Monitoring state belongs to the other environment")
+        if Store.read(db, field, binding) != binding:
+            raise ValueError("Monitoring state belongs to a different API key")
+        Store.write(db, field, binding)
+    if demo:
+        from ath.demo.adapter import DemoSource
+        source = DemoSource(key, secret, config, None)
+    else:
+        from ath.live.adapters import BinanceSource
+        source = BinanceSource(PortfolioMarginReader(key, secret), config)
+    handler = TelegramMonitoring(Monitor(store, config), source, Heartbeat(state), chat)
+    handler.notification_label = "🧪 DEMO\n" if demo else ""
+    return handler
+
+
 def main():
     global client
     parser = argparse.ArgumentParser(description="Owner-only Binance position queries")
@@ -242,8 +285,8 @@ def main():
     parser.add_argument("--portfolio-margin", action="store_true",
                         help="Read Live USD-M positions from Binance Portfolio Margin")
     from pathlib import Path
-    parser.add_argument("--monitor", action="store_true", help="Enable V0.2 Live Monitoring")
-    parser.add_argument("--monitor-state", type=Path, default=Path(".ath-live"))
+    parser.add_argument("--monitor", action="store_true", help="Enable read-only Monitoring")
+    parser.add_argument("--monitor-state", type=Path)
     parser.add_argument("--monitor-config", type=Path)
     parser.add_argument("--demo-trading", action="store_true", help="Enable manual Demo execution")
     parser.add_argument("--demo-config", type=Path)
@@ -254,6 +297,11 @@ def main():
                                           portfolio_margin=args.portfolio_margin,
                                           demo_trading=args.demo_trading)
         telegram_token = telegram_token_for(environment)
+        monitor_enabled = args.monitor or env_bool("ATH_MONITORING")
+        if args.monitor_config is None and os.getenv("ATH_MONITOR_CONFIG"):
+            args.monitor_config = Path(os.environ["ATH_MONITOR_CONFIG"])
+        args.monitor_state = args.monitor_state or Path(os.getenv("ATH_MONITOR_STATE") or
+                             (".ath-demo-monitor" if environment == "demo" else ".ath-live"))
     except ValueError as exc:
         parser.error(str(exc))
     args.portfolio_margin = environment == "live"
@@ -268,8 +316,6 @@ def main():
         except (OSError, ValueError, KeyError, ArithmeticError, RuntimeError) as exc:
             parser.error(str(exc))
         return
-    if args.monitor and not args.portfolio_margin:
-        parser.error("--monitor requires --portfolio-margin")
     for field in ("TELEGRAM_OWNER_USER_ID", "TELEGRAM_OWNER_CHAT_ID"):
         value = os.getenv(field, "")
         if not value.isascii() or not value.isdecimal() or int(value) <= 0:
@@ -277,29 +323,12 @@ def main():
 
     builder = Application.builder().token(telegram_token)
     monitoring = None
-    if args.monitor:
-        from ath.live.adapters import BinanceSource
-        from ath.live.config import Config
-        from ath.live.service import Monitor
-        from ath.live.store import Store
-        from ath.live.telegram import TelegramMonitoring
-        from ath.live.watchdog import Heartbeat
-        config = Config.load(args.monitor_config)
-        from hashlib import sha256
-        if not BINANCE_MAINNET_API_KEY or not BINANCE_MAINNET_API_SECRET:
-            parser.error("Live Monitoring requires both Live API credentials")
-        store = Store(args.monitor_state)
-        account_binding = sha256(BINANCE_MAINNET_API_KEY.encode()).hexdigest()
-        with store.transaction() as db:
-            if Store.read(db, "demo_account_binding") is not None:
-                parser.error("Demo state cannot be used for Live")
-            if Store.read(db, "account_binding", account_binding) != account_binding:
-                parser.error("Monitoring state belongs to a different API key; use another --monitor-state")
-            Store.write(db, "account_binding", account_binding)
-        monitor = Monitor(store, config)
-        monitor_reader = PortfolioMarginReader(BINANCE_MAINNET_API_KEY, BINANCE_MAINNET_API_SECRET)
-        monitoring = TelegramMonitoring(monitor, BinanceSource(monitor_reader, config),
-                                        Heartbeat(args.monitor_state), int(os.environ["TELEGRAM_OWNER_CHAT_ID"]))
+    if monitor_enabled:
+        try:
+            monitoring = create_read_monitor(environment, args.monitor_state, args.monitor_config,
+                                             int(os.environ["TELEGRAM_OWNER_CHAT_ID"]))
+        except (OSError, ValueError, KeyError, ArithmeticError) as exc:
+            parser.error(str(exc))
         builder.post_stop(monitoring.stop).post_shutdown(monitoring.stop)
     menu_names = []
 
@@ -355,7 +384,9 @@ def main():
                     ("livepnl", portfolio_pnl))
     else:
         client = get_binance_client()
-        help_handler = legacy_help
+        async def demo_help(update, context):
+            await update.message.reply_text(read_help("TESTNET · Futures Demo", monitoring=monitoring is not None))
+        help_handler = demo_help
         commands = (
             ("balance", balance), ("positions", positions), ("livepnl", live_pnl),
             ("get_current_price", get_current_price),
@@ -381,7 +412,7 @@ def main():
     application.add_handler(MessageHandler(filters.COMMAND & filters.UpdateType.MESSAGE, help_handler))
     if monitoring:
         from ath.storage import executor_lock
-        with executor_lock("live-monitor"):
+        with executor_lock("demo-trading" if environment == "demo" else "live-monitor"):
             application.run_polling(allowed_updates=["message"])
     else:
         application.run_polling(allowed_updates=["message"])

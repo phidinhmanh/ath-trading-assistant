@@ -9,6 +9,53 @@ import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_monitoring_env_boolean_and_demo_source_isolation(self):
+        from ath.demo.adapter import DemoSource
+        from ath.live.store import Store
+        with patch.dict(os.environ, {"ATH_MONITORING": "true"}, clear=True):
+            self.assertTrue(bot.env_bool("ATH_MONITORING"))
+        with patch.dict(os.environ, {"ATH_MONITORING": "wrong"}, clear=True):
+            with self.assertRaises(ValueError):
+                bot.env_bool("ATH_MONITORING")
+        with TemporaryDirectory() as root, patch("ath.demo.adapter.build_opener"), patch.dict(os.environ, {
+                "BINANCE_TESTNET_API_KEY": "demo-key", "BINANCE_TESTNET_API_SECRET": "demo-secret"}, clear=True):
+            handler = bot.create_read_monitor("demo", root, None, 123)
+            self.assertIsInstance(handler.source, DemoSource)
+            self.assertFalse(handler.monitor.config.notify)
+            self.assertIsNone(handler.source.execution_config)
+            with handler.monitor.store.transaction() as db:
+                self.assertIsNotNone(Store.read(db, "demo_account_binding"))
+                self.assertIsNone(Store.read(db, "account_binding"))
+        with TemporaryDirectory() as root, patch("portfolio_margin.build_opener"), patch.dict(os.environ, {
+                "BINANCE_API_KEY": "live-key", "BINANCE_API_SECRET": "live-secret",
+                "BINANCE_TESTNET_API_KEY": "demo-key", "BINANCE_TESTNET_API_SECRET": "demo-secret"}, clear=True):
+            bot.create_read_monitor("live", root, None, 123)
+            with self.assertRaisesRegex(ValueError, "other environment"):
+                bot.create_read_monitor("demo", root, None, 123)
+
+    async def test_monitoring_env_registers_real_monitor_command(self):
+        from contextlib import nullcontext
+        from telegram.ext import CommandHandler
+        app, builder, monitoring = Mock(), Mock(), Mock()
+        app.bot_data = {}
+        builder.token.return_value = builder
+        builder.post_init.return_value = builder
+        builder.build.return_value = app
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "ATH_MONITORING": "true",
+                 "TELEGRAM_DEMO_BOT_TOKEN": "demo-token", "TELEGRAM_OWNER_USER_ID": "123",
+                 "TELEGRAM_OWNER_CHAT_ID": "123"}, clear=True), \
+             patch("sys.argv", ["bot.py"]), \
+             patch.object(bot.Application, "builder", return_value=builder), \
+             patch.object(bot, "get_binance_client"), \
+             patch.object(bot, "create_read_monitor", return_value=monitoring) as create, \
+             patch("ath.storage.executor_lock", return_value=nullcontext()):
+            bot.main()
+        self.assertEqual(create.call_args.args[0], "demo")
+        self.assertEqual(str(create.call_args.args[1]), ".ath-demo-monitor")
+        handlers = [call.args[0] for call in app.add_handler.call_args_list]
+        adopt = next(h for h in handlers if isinstance(h, CommandHandler) and "adopt" in h.commands)
+        self.assertEqual(adopt.callback, monitoring.command)
+
     async def test_default_demo_registers_adopt_aliases_before_help_fallback(self):
         from telegram.ext import CommandHandler, MessageHandler
         app = Mock()

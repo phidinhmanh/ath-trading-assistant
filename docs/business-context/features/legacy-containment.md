@@ -24,6 +24,8 @@ Binance Futures Demo dùng enable_demo_trading(True) trong CCXT. /balance trả 
 
 ## Cấu hình môi trường ATH — 2026-12-06
 
+Monitoring env — Approved by: user, in-session, 2026-12-06. ATH_MONITORING=true bật Monitor chỉ đọc cho Demo hoặc Live; false là mặc định, --monitor có thể bật tường minh. ATH_MONITOR_CONFIG và ATH_MONITOR_STATE cung cấp policy và thư mục lưu trữ. Không có policy thì chạy shadow không gửi cảnh báo. Demo dùng DemoSource qua port đọc, không tạo Execution; có binding Demo và thư mục riêng .ath-demo-monitor, Live .ath-live. Không fallback credentials và từ chối state khác môi trường/key. Khóa Demo dùng cùng demo-trading để không chạy song song hai Monitor trên cùng máy. Không bật giao dịch khi bật giám sát. tests/test_bot_entrypoint.py kiểm chứng env boolean, định tuyến adopt, source và state isolation.
+
 Alias bổ sung: `/adpto` cũng chuyển vào `/adopt` giống `/adpot`. Kiểm thử đăng ký handler tại main bảo đảm cả ba lệnh được xử lý trước fallback help; chưa bật Monitor vẫn trả lý do cụ thể, không tiếp quản giả.
 
 Adopt routing update — Approved by: user, in-session, 2026-12-06. Khi chưa bật Monitoring, /adopt và bí danh /adpot báo rõ không khả dụng thay vì rơi vào help. Các lệnh /adopt, /release, /risk trong Monitor nhận BUY/SELL và LONG/SHORT, chuẩn hóa nội bộ LONG/SHORT. Không tự bật giám sát hoặc đường ghi giao dịch. Kiểm chứng tests/test_bot_entrypoint.py: alias và chiều được chuyển đúng vào mutate_position; chế độ không Monitor trả lý do cụ thể.
