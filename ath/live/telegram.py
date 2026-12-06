@@ -5,7 +5,7 @@ from decimal import Decimal
 import sqlite3
 import time
 
-from ath.telegram_format import reply_mono
+from ath.telegram_format import pnl_badge, reply_mono
 from .alerts import claim, recover_delivery, settle
 from .watchdog import send
 from .overnight import owner_timezone
@@ -30,6 +30,7 @@ def position_summary(position, zone="Asia/Bangkok", *, fresh=True):
     side = "BUY" if p["side"] == "LONG" else "SELL"
     risk = Decimal(p["risk"]) if p.get("risk") else None
     pnl = Decimal(p["row"]["pnl"])
+    pnl_icon, pnl_value = pnl_badge(pnl)
     r = pnl / risk if risk and risk > 0 else None
     valid = fresh and p["quality"] == "VALID"
     quality = p["quality"] if fresh or p["quality"] != "VALID" else "STALE"
@@ -46,7 +47,7 @@ def position_summary(position, zone="Asia/Bangkok", *, fresh=True):
     lines = [f"{'🟢' if p['side'] == 'LONG' else '🔴'} {p['symbol']} {side} · vòng đời {p['id']}",
              f"{'Đã tiếp quản' if p['adopted'] else 'Đang theo dõi'} | {quality} | Risk: {p.get('severity', 'UNKNOWN') if valid else 'UNKNOWN'}",
              f"🛡️ Coverage: {p.get('coverage', 'UNKNOWN') if valid else 'UNKNOWN'}",
-             f"💰 PnL: {display_number(pnl)} USDT | InitialRisk: {display_number(risk)} USDT | R: {display_number(r) if valid else 'N/A'}",
+             f"{pnl_icon} PnL: {pnl_value} USDT | InitialRisk: {display_number(risk)} USDT | R: {display_number(r) if valid else 'N/A'}",
              f"📈 MAE/MFE quan sát (đoạn hiện tại): {display_number(p['mae'])}/{display_number(p['mfe'])} USDT",
              f"Observation Started At: {timestamp(segment_start)} | Segment ID: {p['id']}.{p['segment']}",
              f"MAE At: {timestamp(p.get('mae_at'))}\nMFE At: {timestamp(p.get('mfe_at'))}",

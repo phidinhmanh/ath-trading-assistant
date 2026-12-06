@@ -14,6 +14,10 @@ Preview ghi rõ lệnh chưa được gửi. Ví dụ `/sl ETHUSDT BUY 1377` m�
 
 Phản hồi lệnh, màn hình inline và cảnh báo dùng định dạng mã nội tuyến của Telegram cho giá, lượng, số dư, PnL, tỷ lệ, thời gian và mã lệnh. Số đo được làm tròn tới tối đa hai chữ số sau dấu thập phân tại lớp hiển thị. Giá và lượng dùng để kiểm tra, gửi lệnh hoặc lưu audit giữ nguyên độ chính xác. Thời gian, mã lệnh, ID đoạn đo và ví dụ lệnh có thể copy giữ nguyên.
 
+Tin PnL mới trong chat riêng dùng hiệu ứng tin nhắn gốc của Telegram. Tổng PnL dương dùng pháo giấy, tổng âm dùng hiệu ứng không thích, còn tổng bằng 0 hoặc chưa xác minh thì hiển thị bình thường. Hiệu ứng áp dụng cho cả tin khi gửi mới. Refresh và phân trang chỉ sửa tin hiện có. Bot gửi lại nội dung bình thường nếu Telegram từ chối ID hiệu ứng. [Tham số message_effect_id](https://core.telegram.org/bots/api#sendmessage).
+
+Với bot đủ điều kiện gửi Custom Emoji, chữ số PnL dương dùng bộ số xanh và PnL âm dùng bộ số đỏ từ [AttractivePack](https://t.me/addemoji/AttractivePack). Các số khi nhập lệnh và các chỉ số khác giữ font mono. Telegram có thể từ chối Custom Emoji nếu bot chưa đủ điều kiện. Khi đó ATH giữ toàn bộ số PnL dạng mono. [Điều kiện của Telegram](https://core.telegram.org/bots/api#formatting-options).
+
 ## Trade Plan
 
 ```text

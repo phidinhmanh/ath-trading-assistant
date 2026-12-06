@@ -12,7 +12,7 @@ from telegram.error import BadRequest
 from telegram.ext import Application, ApplicationHandlerStop, CallbackQueryHandler, TypeHandler
 
 from ath.live.adapters import SourceError
-from ath.telegram_format import reply_mono, edit_mono
+from ath.telegram_format import edit_mono, reply_mono, reply_pnl_mono
 from ath.command_menu import install_menu_handlers, register_command_menu
 from ath.diagnostics import log_failure
 from ath.live.config import Config
@@ -23,7 +23,8 @@ from ath.storage import executor_lock
 from .adapter import DemoSource, Rejected
 from .config import DemoConfig
 from .execution import Execution, IntentStore, positive
-from .position_view import button, position_detail, position_page, protection_comparison, sorted_positions
+from .position_view import (button, position_detail, position_page, protection_comparison,
+                            sorted_positions, verified_total_pnl)
 
 LOG = logging.getLogger(__name__)
 COMMANDS = {"market": ("MARKET", 3), "limit": ("LIMIT", 4),
@@ -248,8 +249,9 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
                     raise
 
         async def positions_command(update, context):
-            text, markup = await render_positions()
-            await reply_mono(update.message, text, reply_markup=markup)
+            positions, fresh, algo = await asyncio.to_thread(read_positions_view)
+            text, markup = position_page(positions, algo, fresh, view_session)
+            await reply_pnl_mono(update.message, text, verified_total_pnl(positions, fresh), reply_markup=markup)
 
         async def compare_protection(message, symbol, side, targets):
             positions, fresh, orders = await asyncio.to_thread(read_positions_view)

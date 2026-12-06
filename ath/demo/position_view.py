@@ -4,16 +4,22 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from ath.live.risk import LEVELS
 from ath.live.telegram import display_number, position_summary
+from ath.telegram_format import pnl_badge
 from .protection import protection_lines
 
 PAGE_SIZE = 5
 
 
+def verified_total_pnl(positions, fresh):
+    if not fresh or any(p["quality"] != "VALID" for p in positions):
+        return None
+    return sum((Decimal(p["row"]["pnl"]) for p in positions), Decimal(0))
+
+
 def position_header(positions, fresh):
-    total = sum((Decimal(p["row"]["pnl"]) for p in positions), Decimal(0))
-    label = display_number(total) if fresh and all(p["quality"] == "VALID" for p in positions) else "N/A"
+    icon, label = pnl_badge(verified_total_pnl(positions, fresh))
     sync = "Đã đối soát" if fresh else "Chưa đối soát · dữ liệu có thể cũ"
-    return f"🧪 DEMO · Vị thế: {len(positions)} · Tổng PnL: {label} USDT\n{sync}"
+    return f"🧪 DEMO · Vị thế: {len(positions)} · {icon} Tổng PnL: {label} USDT\n{sync}"
 
 
 def compact_position(position, orders, fresh):
@@ -21,6 +27,7 @@ def compact_position(position, orders, fresh):
     valid = fresh and position["quality"] == "VALID"
     risk = position.get("severity", "UNKNOWN") if valid else "UNKNOWN"
     coverage = position.get("coverage", "UNKNOWN") if valid else "UNKNOWN"
+    pnl_icon, pnl_value = pnl_badge(row["pnl"])
     protections = protection_lines(orders if valid else None, position["symbol"], position["side"], row["mode"])
     giveback = position.get("metrics", {}).get("giveback") if valid else None
     tail = f"Peak: {display_number(position['mfe'])} USDT"
@@ -28,7 +35,7 @@ def compact_position(position, orders, fresh):
         tail += f" · Giveback: {display_number(Decimal(giveback) * 100)}%"
     watched = "Đã tiếp quản" if position["adopted"] else "Đang theo dõi"
     return "\n".join((
-        f"{position['symbol']} {position['side']} · Qty {row['quantity']} · PnL {display_number(row['pnl'])} USDT",
+        f"{position['symbol']} {position['side']} · Qty {row['quantity']} · {pnl_icon} PnL {pnl_value} USDT",
         f"Entry {row.get('entry') or 'N/A'} · Mark {row.get('mark') or 'N/A'}",
         " · ".join(line if len(line) <= 160 else line[:157] + "…" for line in protections),
         f"Coverage {coverage} · Risk {risk} · {watched}",

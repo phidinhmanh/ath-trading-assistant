@@ -3,20 +3,45 @@ from contextlib import nullcontext
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import time
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from telegram import Update
+from telegram.error import BadRequest
 from telegram.ext import Application, CommandHandler
 
 from ath.demo import telegram as demo
 from ath.demo.position_view import PAGE_SIZE, position_page
 from ath.live.positions import new_position
-from ath.telegram_format import mono_entities, round_display_numbers
+from ath.telegram_format import (LOSS_EFFECT_ID, PNL_DIGITS, PROFIT_EFFECT_ID, mono_entities,
+                                 reply_mono, reply_pnl_mono, round_display_numbers)
 from demo_command_scenarios import LocalTelegram, run_commands
 
 
 class DemoCommandDispatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_colored_digits_fall_back_to_plain_mono_when_unavailable(self):
+        reply = AsyncMock(side_effect=[BadRequest("CUSTOM_EMOJI_STICKER_NOT_ALLOWED"), None])
+        message = SimpleNamespace(chat=SimpleNamespace(type="private"), reply_text=reply)
+        await reply_mono(message, "PnL -2.75 USDT · Qty 7.15")
+        attempted, fallback = reply.call_args_list
+        self.assertEqual(attempted.args[0].replace("\ufe0f\u20e3", ""), fallback.args[0])
+        self.assertEqual([e.custom_emoji_id for e in attempted.kwargs["entities"] if e.type == "custom_emoji"],
+                         [PNL_DIGITS["-"][2], PNL_DIGITS["-"][7], PNL_DIGITS["-"][5]])
+        self.assertTrue(all(e.type == "code" for e in fallback.kwargs["entities"]))
+
+    async def test_native_pnl_effect_is_signed_and_falls_back_on_rejection(self):
+        reply = AsyncMock()
+        message = SimpleNamespace(chat=SimpleNamespace(type="private"), reply_text=reply)
+        await reply_pnl_mono(message, "PnL -2.00 USDT", "-2")
+        self.assertEqual(reply.call_args.kwargs["message_effect_id"], LOSS_EFFECT_ID)
+        await reply_pnl_mono(message, "PnL 0 USDT", "0")
+        self.assertNotIn("message_effect_id", reply.call_args.kwargs)
+        reply.side_effect = [BadRequest("MESSAGE_EFFECT_ID_INVALID"), None]
+        await reply_pnl_mono(message, "PnL +2.00 USDT", "2")
+        self.assertEqual(reply.call_args_list[-2].kwargs["message_effect_id"], PROFIT_EFFECT_ID)
+        self.assertNotIn("message_effect_id", reply.call_args.kwargs)
+
     def test_mono_spans_preserve_units_ids_and_utf16_offsets(self):
         text = ("🧪 1000SHIBUSDT · PnL +1.25 USDT · 40.0% · Qty 1,234.567 · "
                 "22:05 · -2E-3 · /order ath-0123456789abcdef0123-sl · https://example.org/321")
@@ -118,12 +143,18 @@ class DemoCommandDispatcherTests(unittest.IsolatedAsyncioTestCase):
                     await app.process_update(update)
                 overview = transport.sent[-1]
                 text = overview["text"]
+                plain = text.replace("\ufe0f\u20e3", "")
                 self.assertEqual(text.count("BTCUSDT"), 1)
                 self.assertEqual(text.count("ETHUSDT"), 1)
                 self.assertLess(text.index("ETHUSDT"), text.index("BTCUSDT"))
-                self.assertIn("Tổng PnL: 1.00 USDT", text)
-                self.assertTrue(overview["entities"])
-                self.assertTrue(all(entity["type"] == "code" for entity in overview["entities"]))
+                self.assertIn("🟢 Tổng PnL: +1.00 USDT", plain)
+                self.assertIn("🟢 PnL +1.50 USDT", plain)
+                self.assertIn("🔴 PnL -0.50 USDT", plain)
+                self.assertEqual(overview["message_effect_id"], PROFIT_EFFECT_ID)
+                self.assertEqual({entity["type"] for entity in overview["entities"]}, {"code", "custom_emoji"})
+                ids = {entity["custom_emoji_id"] for entity in overview["entities"] if entity["type"] == "custom_emoji"}
+                self.assertIn(PNL_DIGITS["+"][1], ids)
+                self.assertIn(PNL_DIGITS["-"][5], ids)
                 buttons = [b for row in overview["reply_markup"]["inline_keyboard"] for b in row]
                 detail = next(b["callback_data"] for b in buttons if b["text"] == "Chi tiết ETHUSDT LONG")
                 refresh = next(b["callback_data"] for b in buttons if b["text"] == "Refresh")
@@ -145,6 +176,7 @@ class DemoCommandDispatcherTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Observation Started At", transport.edits[1]["text"])
             self.assertEqual(transport.edits[2]["text"], text)
             self.assertEqual(transport.edits[2]["entities"], overview["entities"])
+            self.assertNotIn("message_effect_id", transport.edits[2])
             self.assertTrue(all(edit["message_id"] == 4 for edit in transport.edits))
             self.assertEqual(transport.methods.count("answerCallbackQuery"), 3)
             protection.assert_called_once_with("um/algo/openAlgoOrders", 40)

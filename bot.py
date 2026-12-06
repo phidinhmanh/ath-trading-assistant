@@ -14,7 +14,8 @@ from telegram.error import Conflict
 from telegram.ext import (Application, ApplicationHandlerStop, TypeHandler,
                           CommandHandler, MessageHandler, ContextTypes, filters)
 from dotenv import load_dotenv
-from ath.telegram_format import reply_mono
+from ath.live.metrics import optional
+from ath.telegram_format import pnl_badge, reply_mono, reply_pnl_mono
 from ath.command_menu import install_menu_handlers, register_command_menu
 from ath.diagnostics import log_failure
 from ath.demo.protection import read_open_protection, protection_lines
@@ -99,10 +100,14 @@ async def live_pnl(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await reply_mono(update.message, "📭 No open positions.")
         return
     msg = ""
+    total = Decimal(0)
     for p in pos:
-        pnl = float(p.get("unrealizedPnl", 0))
-        msg += f"{normalize_symbol(p['symbol'])}: PnL {pnl:.2f} USDT\n"
-    await reply_mono(update.message, f"💰 Live PnL:\n{msg}")
+        value = optional(p.get("unrealizedPnl"))
+        if total is not None:
+            total = total + value if value is not None else None
+        icon, pnl = pnl_badge(value)
+        msg += f"{icon} {normalize_symbol(p['symbol'])}: PnL {pnl} USDT\n"
+    await reply_pnl_mono(update.message, f"💰 Live PnL:\n{msg}", total)
 
 
 async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -396,12 +401,14 @@ def main():
                 for p in positions
             ] or ["Không có vị thế mở."]
             chunk = title
+            total = sum((p.unrealized_pnl for p in positions), Decimal(0))
             for block in blocks:
                 if len(chunk) + 2 + len(block) > 3900:
-                    await reply_mono(update.message, chunk)
+                    await reply_pnl_mono(update.message, chunk, total)
+                    total = None
                     chunk = title
                 chunk += "\n\n" + block
-            await reply_mono(update.message, chunk)
+            await reply_pnl_mono(update.message, chunk, total)
 
         async def portfolio_positions(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await show_portfolio(update)
