@@ -3,6 +3,8 @@ import argparse
 from dataclasses import replace
 import json
 import math
+import time
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -49,15 +51,21 @@ def score(records, deliveries, labels, end, position_hours, night_intervals):
                 evidence="simulated Outbox delivery; latency only where replay supplies a transport sample")
 
 
-def run(fixture, config):
-    if fixture.get("schema") != 1 or fixture.get("config_version") != config.version:
+def run(fixture, config, *, research=None, benchmark=False):
+    if fixture.get("schema") not in (1, 2) or fixture.get("config_version") != config.version:
         raise ValueError("Replay schema or configuration version mismatch")
+    if fixture["schema"] == 2 and fixture.get("intelligence_config") != asdict(config.intelligence):
+        raise ValueError("Frozen intelligence configuration mismatch")
+    if research is not None:
+        if research and config.environment != "demo":
+            raise ValueError("Intelligence replay P0 requires Demo configuration")
+        config = replace(config, intelligence=replace(config.intelligence, enabled=research))
     frames = fixture["snapshots"]
     if any(a["at"] >= b["at"] for a, b in zip(frames, frames[1:])):
         raise ValueError("Replay snapshots must have strictly increasing timestamps")
     with TemporaryDirectory() as folder:
         monitor = Monitor(Store(folder), replace(config, notify=True))
-        records, deliveries = [], []
+        records, deliveries, observations, runtimes = [], [], [], []
         delay = fixture.get("transport_latency_ms")
         if delay is not None and (type(delay) is not int or delay < 0):
             raise ValueError("Invalid replay transport latency")
@@ -67,7 +75,19 @@ def run(fixture, config):
         by_time = {frame["at"]: frame for frame in frames}
         for now in sorted(set(ticks) | by_time.keys()):
             if now in by_time:
+                begun = time.perf_counter()
                 records.extend(monitor.apply(by_time[now]))
+                if benchmark:
+                    runtimes.append((time.perf_counter() - begun) * 1000)
+                if config.intelligence.enabled:
+                    from .intelligence.engine import read_summary
+                    index = next(i for i, frame in enumerate(frames) if frame["at"] == now)
+                    end = min(frames[index + 1]["at"], now + config.stale * 1000) if index + 1 < len(frames) else now
+                    for position in monitor.read_status()[1].values():
+                        summary = read_summary(monitor.store, position, config.intelligence)
+                        if summary.get("quality") == "VALID" and end > now:
+                            observations.append(dict(start=now, end=end, symbol=position["symbol"], side=position["side"],
+                                                     lifecycle=position["id"], regime=summary.get("er", {}).get("regime", "UNKNOWN")))
             while rows := claim(monitor.store, monitor.config, now):
                 completed = now + (delay or 0)
                 deliveries.append(dict(at=completed, latency=delay,
@@ -81,20 +101,44 @@ def run(fixture, config):
         with monitor.store.transaction() as db:
             rows = db.execute("SELECT body FROM decisions ORDER BY id").fetchall()
         audit = [json.loads(row["body"]) for row in rows]
-    return dict(decisions=records, audit=audit, deliveries=deliveries, undelivered=unconfirmed, metrics=score(
+        with monitor.store.transaction() as db:
+            outbox = [dict(row) for row in db.execute("SELECT * FROM outbox ORDER BY id")]
+            exists = db.execute("SELECT 1 FROM sqlite_master WHERE name='research_event'").fetchone()
+            research_events = [json.loads(row[0]) for row in db.execute("SELECT body FROM research_event ORDER BY at,id")] if exists else []
+    result = dict(decisions=records, audit=audit, outbox=outbox, deliveries=deliveries, undelivered=unconfirmed, metrics=score(
         records, deliveries, fixture.get("labels", []), frames[-1]["at"] if frames else 0,
         fixture.get("position_hours"), fixture.get("night_intervals", []),
     ))
+    if fixture["schema"] == 2 or config.intelligence.enabled:
+        from .intelligence.evaluation import evaluate_research
+        result["research"] = dict(events=research_events,
+            evaluation=evaluate_research(research_events, fixture.get("research_labels", []), observations,
+                                         fixture.get("research_splits")),
+            api_weight=sum(f.get("research", {}).get("weight", 0) for f in frames) if config.intelligence.enabled else 0)
+        if benchmark:
+            result["research"]["apply_runtime_ms"] = runtimes
+    return result
+
+
+def compare(fixture, config, *, benchmark=False):
+    baseline = run(fixture, config, research=False, benchmark=benchmark)
+    enhanced = run(fixture, config, research=True, benchmark=benchmark)
+    keys = ("decisions", "audit", "outbox", "deliveries", "metrics", "undelivered")
+    return dict(baseline_unchanged=all(baseline[key] == enhanced[key] for key in keys),
+                baseline=baseline, enhanced=enhanced)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("fixture", type=Path)
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--compare", action="store_true")
+    parser.add_argument("--benchmark", action="store_true", help="Include nondeterministic runtime measurements")
     args = parser.parse_args()
     config = Config.load(args.config)
     fixture = json.loads(args.fixture.read_text(encoding="utf-8"))
-    print(json.dumps(run(fixture, config), ensure_ascii=False, indent=2, sort_keys=True))
+    operation = compare if args.compare else run
+    print(json.dumps(operation(fixture, config, benchmark=args.benchmark), ensure_ascii=False, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

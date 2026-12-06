@@ -41,13 +41,14 @@ class DemoSource(BinanceSource):
         self.resume_at = 0
         self.exchange_limits = {}
 
-    def read(self, host, path, params, weight, *, signed=False, refresh=True):
+    def read(self, host, path, params, weight, *, signed=False, refresh=True, channel="baseline", timeout=8):
         # Base implementation asks for server time and candles. Route them to Demo too.
         if path == "/api/v3/time":
             path = "/fapi/v1/time"
         if not path.startswith(("/fapi/v1/", "/fapi/v2/", "/fapi/v3/")):
             raise SourceError("Unsupported Demo path")
-        return super().read(DEMO_HOST, path, params, weight, signed=signed, refresh=refresh)
+        return super().read(DEMO_HOST, path, params, weight, signed=signed, refresh=refresh,
+                            channel=channel, timeout=timeout)
 
     def private(self, path, weight, **params):
         routes = {

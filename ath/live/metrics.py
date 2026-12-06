@@ -1,6 +1,7 @@
 """Pure monitoring calculations, shared by Live and replay."""
 from decimal import Decimal
 import math
+from .intelligence.calculations import atr_wilder
 
 
 def number(value):
@@ -48,10 +49,7 @@ def market_metrics(candles, windows, min_candles):
     highs, lows, closes = ([number(c[i]) for c in candles] for i in (1, 2, 3))
     if any(h < l or not l <= c <= h or l <= 0 for h, l, c in zip(highs, lows, closes)):
         return None
-    tr = [max(h - l, abs(h - p), abs(l - p)) for h, l, p in zip(highs[1:], lows[1:], closes)]
-    atr = sum(tr[:14]) / 14
-    for value in tr[14:]:
-        atr = (13 * atr + value) / 14
+    atr = atr_wilder(candles, period=14, interval_ms=60000)
     returns = [math.log(float(b / a)) for a, b in zip(closes, closes[1:])]
     fast = slow = sum(r * r for r in returns[:14]) / 14
     for value in returns[14:]:

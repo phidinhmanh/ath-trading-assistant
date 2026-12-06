@@ -122,6 +122,8 @@ class TelegramMonitoring:
                 result = f"Critical: {critical}\n{self.status(status, positions)}"
             elif command == "/status" and not args:
                 result = self.status(*self.monitor.read_status())
+            elif command == "/intel":
+                result = self.intel(args)
             elif command == "/ack" and len(args) == 1:
                 result = self.monitor.ack(args[0], update.effective_user.id, now_ms())
             elif ((command == "/adopt" and len(args) in (2, 3))
@@ -142,12 +144,38 @@ class TelegramMonitoring:
                           f"Alert: {'đã bật theo policy' if self.monitor.config.notify else 'SHADOW — chỉ ghi nhận, chưa gửi Telegram'}\n"
                           "Dùng /status để xem kết quả giám sát.")
             else:
-                result = ("SIDE = BUY hoặc SELL. Dùng /status, /sync, /adopt SYMBOL SIDE [RISK_USDT], "
+                result = ("SIDE = BUY hoặc SELL. Dùng /status, /sync, /intel SYMBOL [SIDE], /adopt SYMBOL SIDE [RISK_USDT], "
                           "/release SYMBOL SIDE, /risk SYMBOL SIDE RISK_USDT, /ack ALERT_ID")
         except (ValueError, ArithmeticError) as exc:
             result = str(exc) or "Tham số không hợp lệ"
         for start in range(0, max(len(result), 1), 3900):
             await message.reply_text(result[start:start + 3900])
+
+    def intel(self, args):
+        from .intelligence.engine import read_summary, read_health
+        from .intelligence.presentation import render
+        config = self.monitor.config.intelligence
+        if not config.enabled:
+            return "INTEL: OFF — chưa bật nghiên cứu trong policy Monitoring."
+        if len(args) not in (1, 2):
+            return "Dùng /intel SYMBOL [BUY|SELL]; cũng nhận LONG/SHORT."
+        symbol = args[0].upper()
+        side = {"BUY": "LONG", "SELL": "SHORT"}.get(args[1].upper(), args[1].upper()) if len(args) == 2 else None
+        if side is not None and side not in {"LONG", "SHORT"}:
+            return "Side phải là BUY/SELL hoặc LONG/SHORT."
+        _, positions = self.monitor.read_status()
+        matches = [p for p in positions.values() if p["symbol"] == symbol and (side is None or p["side"] == side)]
+        if not matches:
+            return "Không có vị thế phù hợp; /intel cần vòng đời vị thế đang mở."
+        if len(matches) != 1:
+            return "Có nhiều side; dùng /intel SYMBOL BUY hoặc /intel SYMBOL SELL."
+        try:
+            summary = read_summary(self.monitor.store, matches[0], config)
+            health = read_health(self.monitor.store, config)
+        except sqlite3.Error:
+            return "INTEL: RESEARCH — không đọc được dữ liệu nghiên cứu; baseline vẫn chạy riêng."
+        return render(matches[0], summary, now_ms(), self.monitor.config.stale * 1000,
+                      zone=self.monitor.config.zone, health=health)
 
     def status(self, snapshot, positions):
         cm = snapshot.get("cm")
@@ -172,11 +200,22 @@ class TelegramMonitoring:
         if getattr(self, "environment", "live") == "demo":
             health = "🧪 Futures Demo: uniMMR/Portfolio Margin không áp dụng."
         alert = "🔔 Alert: đã bật theo policy" if self.monitor.config.notify else "🔕 Alert: SHADOW — chỉ ghi nhận, chưa gửi Telegram"
+        intel = "INTEL: OFF"
+        if self.monitor.config.intelligence.enabled:
+            from .intelligence.engine import read_health
+            from .intelligence.presentation import health_line
+            try:
+                intel = health_line(read_health(self.monitor.store, self.monitor.config.intelligence),
+                                    now_ms(), self.monitor.config.stale * 1000)
+            except sqlite3.Error:
+                intel = "INTEL: RESEARCH — DEGRADED | không đọc được trạng thái nghiên cứu"
+        if self.monitor.intelligence_error:
+            intel += " | ERROR: " + self.monitor.intelligence_error
         blocks = [position_summary(p) for p in list(positions.values())[:5]]
         if len(positions) > 5:
             blocks.append(f"Còn {len(positions) - 5} vị thế; xem /positions.")
         return (f"{state} | UM: {len(positions)} | COIN-M: {cm_label}\n"
-                f"Lần đọc vị thế hợp lệ: {time_label} | Nguồn lỗi: {errors}\n{health}\n{alert}\n"
+                f"Lần đọc vị thế hợp lệ: {time_label} | Nguồn lỗi: {errors}\n{health}\n{alert}\n{intel}\n"
                 "N/A: thiếu dữ liệu hoặc tham số; không đồng nghĩa an toàn.\n\n" + "\n\n".join(blocks))
 
     def position_suffix(self, symbol, side, quantity):

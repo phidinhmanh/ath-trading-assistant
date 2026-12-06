@@ -15,3 +15,4 @@ docs
 *.json
 !ath/dry-run.example.json
 !config/monitor-demo.json
+!config/monitor-demo-research.json

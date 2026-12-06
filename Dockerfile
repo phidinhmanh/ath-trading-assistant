@@ -20,6 +20,7 @@ RUN groupadd --gid 10001 ath \
 COPY bot.py portfolio_margin.py ./
 COPY ath/ ./ath/
 COPY config/monitor-demo.json ./config/monitor-demo.json
+COPY config/monitor-demo-research.json ./config/monitor-demo-research.json
 COPY LICENSE NOTICE ./
 
 USER 10001:10001

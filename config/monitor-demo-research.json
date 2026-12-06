@@ -1,0 +1,47 @@
+{
+  "version": "demo-notify-v1",
+  "environment": "demo",
+  "notify": true,
+  "poll": 30,
+  "stale": 120,
+  "windows": [
+    2,
+    5
+  ],
+  "min_candles": 30,
+  "thresholds": {
+    "missing_protection": "CRITICAL",
+    "partial_protection": "WARNING",
+    "loss_r": "0.5",
+    "stop_atr": "1",
+    "mfe_min": "10",
+    "giveback": "0.4",
+    "market_ratio": "1.5",
+    "adverse_return": "0.01",
+    "fast_adverse_return": "0.03",
+    "recovery_factor": "0.8",
+    "account_status": {}
+  },
+  "cooldown": {
+    "WATCH": 300,
+    "WARNING": 60,
+    "CRITICAL": 0
+  },
+  "repeat": {
+    "WATCH": 900,
+    "WARNING": 300,
+    "CRITICAL": 60
+  },
+  "attempts": {
+    "WATCH": 3,
+    "WARNING": 3,
+    "CRITICAL": 5
+  },
+  "group_seconds": 10,
+  "replay_evidence": "docs/business-context/testing/DEMO-NOTIFICATIONS-V1.md",
+  "intelligence": {
+    "enabled": true,
+    "mode": "research",
+    "version": "intel-p0-v1"
+  }
+}

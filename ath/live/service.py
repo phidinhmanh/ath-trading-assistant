@@ -1,6 +1,7 @@
 """Serialize monitoring updates independently of Telegram and replay."""
 import json
 import threading
+import logging
 
 from .alerts import acknowledge, decide, enqueue
 from .metrics import number, evaluate
@@ -16,6 +17,8 @@ class Monitor:
         self.config = config
         self.lock = threading.Lock()
         self.ready = False
+        self.intelligence_error = None
+        self.intelligence_health_state = None
 
     def sync(self, source):
         with self.lock:
@@ -34,6 +37,27 @@ class Monitor:
             return self._apply(snapshot)
 
     def _apply(self, snapshot):
+        records = self._baseline_apply(snapshot)
+        if self.config.intelligence.enabled and self.config.environment == "demo":
+            from .intelligence.engine import process
+            try:
+                with self.store.transaction() as db:
+                    current_at = self.store.read(db, "sync", {}).get("at")
+                if current_at == snapshot["at"]:
+                    health = process(self.store, snapshot, self.config.intelligence)
+                    if health["state"] != self.intelligence_health_state:
+                        logging.getLogger(__name__).info("Intelligence health: %s | positions=%s | valid_1m=%s | budget_blocks=%s",
+                            health["state"], health["position_count"], health["valid_1m"], health["budget_blocked_consecutive"])
+                        self.intelligence_health_state = health["state"]
+                self.intelligence_error = None
+            except Exception as exc:
+                # Research is an optional fault boundary, including programming errors.
+                # Never let it invalidate an already committed baseline observation.
+                self.intelligence_error = type(exc).__name__
+                logging.getLogger(__name__).error("Intelligence research failed after baseline commit: %s", type(exc).__name__)
+        return records
+
+    def _baseline_apply(self, snapshot):
         now = snapshot["at"]
         config = self.config
         with self.store.transaction() as db:

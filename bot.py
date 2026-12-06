@@ -113,18 +113,20 @@ async def get_current_price(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await update.message.reply_text("❌ Usage: /get_current_price SYMBOL (e.g., /get_current_price ETHUSDT)")
         return
 
-    symbol_input = context.args[0].upper()
-    if '/' not in symbol_input and len(symbol_input) > 4:
-        symbol_ccxt = f"{symbol_input[:-4]}/{symbol_input[-4:]}"
-    else:
-        symbol_ccxt = symbol_input
+    import re
+    symbol_input = normalize_symbol(context.args[0])
+    if not re.fullmatch(r"[A-Z0-9]{1,16}USDT", symbol_input):
+        await update.message.reply_text("Dùng symbol Futures USDT, ví dụ /get_current_price BTCUSDT")
+        return
+    symbol_ccxt = f"{symbol_input[:-4]}/USDT:USDT"
 
     try:
         ticker = await asyncio.to_thread(client.fetch_ticker, symbol_ccxt)
         ltp = ticker['last']
         await update.message.reply_text(f"📈 {symbol_ccxt} = **${ltp:,.2f}**", parse_mode="Markdown")
-    except Exception as e:
-        await update.message.reply_text(f"⚠️ Error: {e}")
+    except Exception as error:
+        log_failure(logger, error, operation="/get_current_price", environment="demo")
+        await update.message.reply_text("Không đọc được giá Futures Demo lúc này.")
 
 
 async def require_owner(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -175,6 +177,7 @@ def read_help(mode, *, monitoring=False):
             "/release BTCUSDT LONG — Bỏ quyền tiếp quản",
             "/risk BTCUSDT LONG 20 — Ghi mức rủi ro ban đầu (USDT)",
             "/ack ALERT_ID — Xác nhận đã xem cảnh báo",
+            "/intel BTCUSDT BUY — Xem nghiên cứu vị thế (nếu bật)",
         ))
     lines.extend(("", f"Monitoring: {'đã bật' if monitoring else 'chưa bật'}",
                   f"Build: {build_id()}", "/help — Mở lại hướng dẫn"))
@@ -401,11 +404,12 @@ def main():
     if monitoring:
         commands += tuple((name, monitoring.command)
                           for name in ("status", "sync", "adopt", "release", "risk", "ack"))
+        commands += (("intel", monitoring.command),)
         application.add_handler(CommandHandler(("adpot", "adpto"), monitoring.command,
                                               filters=filters.UpdateType.MESSAGE))
     else:
         application.add_handler(CommandHandler(
-            ("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack"),
+            ("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack", "intel"),
             monitoring_unavailable, filters=filters.UpdateType.MESSAGE,
         ))
     for command, handler in (("start", help_handler), ("help", help_handler), *commands):

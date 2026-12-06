@@ -13,6 +13,7 @@ DESCRIPTIONS = {
     "livepnl": "Xem lãi lỗ chưa thực hiện",
     "get_current_price": "Xem giá theo mã cặp",
     "status": "Xem trạng thái giám sát",
+    "intel": "Xem nghiên cứu vị thế theo symbol và chiều",
     "sync": "Đối soát ngay",
     "adopt": "Tiếp quản vị thế",
     "adpot": "Tiếp quản vị thế (bí danh adopt)",

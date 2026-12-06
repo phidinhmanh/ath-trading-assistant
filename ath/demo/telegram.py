@@ -34,6 +34,7 @@ HELP = (
     "/sl BTCUSDT BUY 57000 — Xem trước SL cho vị thế BUY\n"
     "/confirm ID · /order ID · /positions · /balance · /status · /sync\n"
     "/adopt · /release · /risk · /ack\n"
+    "/intel BTCUSDT BUY — Nghiên cứu vị thế, không gửi alert mới\n"
     "Hủy lệnh hoặc đóng vị thế qua Binance Demo UI."
 )
 
@@ -195,7 +196,7 @@ def run(config_path: Path, monitor_path: Path, state: Path):
             (("help", "start"), help_command),
             ((*COMMANDS, "confirm", "order"), execution_command),
             (("positions",), positions_command), (("balance",), balance_command),
-            (("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack"), monitoring.command),
+            (("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack", "intel"), monitoring.command),
         ):
             for name in names:
                 menu_names.append(name)

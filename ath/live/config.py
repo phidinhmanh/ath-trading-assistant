@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 from .overnight import owner_timezone
+from .intelligence.config import IntelligenceConfig
 
 
 @dataclass(frozen=True)
@@ -29,10 +30,22 @@ class Config:
     unimmr_verified: bool = False
     unimmr_evidence: str = ""
     replay_evidence: str = ""
+    intelligence: IntelligenceConfig = field(default_factory=IntelligenceConfig)
 
     @classmethod
     def load(cls, path: Path | None):
-        config = cls(**json.loads(path.read_text(encoding="utf-8"))) if path else cls()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) if path else {}
+            if not isinstance(data, dict):
+                raise ValueError("Monitoring configuration must be an object")
+            data["intelligence"] = IntelligenceConfig.load(data.get("intelligence", {}))
+            config = cls(**data)
+        except TypeError as exc:
+            raise ValueError("Unknown or invalid Monitoring configuration fields") from exc
+        if config.intelligence.enabled and config.environment != "demo":
+            raise ValueError("Intelligence P0 is Demo-only")
+        if config.intelligence.enabled and config.min_candles <= max(config.intelligence.atr_period, config.intelligence.er_period):
+            raise ValueError("Baseline 1m history must cover intelligence lookback; no duplicate 1m fetch is allowed")
         if config.environment not in (None, "demo", "live"):
             raise ValueError("Monitoring policy environment must be demo or live")
         owner_timezone(config.zone)
