@@ -178,9 +178,27 @@ async def legacy_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(read_help("TESTNET · Futures Demo"))
 
 
+def resolve_environment(environment, *, portfolio_margin=False, demo_trading=False):
+    """Resolve startup mode; an environment never enables execution by itself."""
+    if portfolio_margin and demo_trading:
+        raise ValueError("Demo trading cannot use Live Portfolio Margin")
+    selected = environment or (
+        "live" if portfolio_margin else "demo" if demo_trading else
+        os.getenv("ATH_ENVIRONMENT", "demo")
+    )
+    selected = selected.strip().lower()
+    if selected not in {"demo", "live"}:
+        raise ValueError("ATH_ENVIRONMENT must be demo or live")
+    if (selected == "live" and demo_trading) or (selected == "demo" and portfolio_margin):
+        raise ValueError("Environment conflicts with the selected execution mode")
+    return selected
+
+
 def main():
     global client
     parser = argparse.ArgumentParser(description="Owner-only Binance position queries")
+    parser.add_argument("--environment", choices=("demo", "live"),
+                        help="Binance environment (default: ATH_ENVIRONMENT or demo)")
     parser.add_argument("--portfolio-margin", action="store_true",
                         help="Read Live USD-M positions from Binance Portfolio Margin")
     from pathlib import Path
@@ -191,6 +209,15 @@ def main():
     parser.add_argument("--demo-config", type=Path)
     parser.add_argument("--demo-state", type=Path, default=Path(".ath-demo"))
     args = parser.parse_args()
+    try:
+        environment = resolve_environment(args.environment,
+                                          portfolio_margin=args.portfolio_margin,
+                                          demo_trading=args.demo_trading)
+    except ValueError as exc:
+        parser.error(str(exc))
+    args.portfolio_margin = environment == "live"
+    if environment == "live" and (not BINANCE_MAINNET_API_KEY or not BINANCE_MAINNET_API_SECRET):
+        parser.error("Live requires both Live API credentials; Demo fallback is disabled")
     if args.demo_trading:
         if args.monitor or args.portfolio_margin or not args.demo_config or not args.monitor_config:
             parser.error("Demo trading requires --demo-config and --monitor-config, without Live flags")

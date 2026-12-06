@@ -22,4 +22,8 @@ Binance Futures Demo dùng enable_demo_trading(True) trong CCXT. /balance trả 
 
 ## Loại bỏ legacy — 2026-12-06
 
+## Cấu hình môi trường ATH — 2026-12-06
+
+Approved by: user, in-session, 2026-12-06. Chọn `ATH_ENVIRONMENT=demo|live` hoặc `--environment demo|live` tại startup. Mặc định Demo chỉ đọc; Live là Portfolio Margin chỉ đọc và bắt buộc đủ credentials Live, không fallback. Cờ môi trường tường minh có ưu tiên cao nhất; các cờ tương thích --portfolio-margin / --demo-trading ưu tiên hơn biến môi trường nhưng không được xung đột với --environment. Chỉ --demo-trading cùng policy hợp lệ mới bật thực thi Demo; không phát sinh API ghi Live. Đổi môi trường cần restart. Kiểm chứng: tests/test_bot_entrypoint.py kiểm tra mặc định, ghi đè, giá trị không hợp lệ và xung đột.
+
 Approved by: user, in-session, 2026-12-06. Đã xóa các hàm ghi lệnh legacy không được đăng ký, trailing cũ, chuyển Live/Testnet qua chat và settings.json. /settings và /listsymbols được bỏ vì chỉ mô tả cấu hình legacy không có hiệu lực. bot.py giữ truy vấn chỉ đọc, Owner guard và điểm vào ATH V0.2/V0.3. Lỗi đọc vị thế được chuyển cho error handler, không trả danh sách rỗng giả. BR-TRADE và tài liệu lịch sử vẫn được giữ để truy vết; không dùng làm hợp đồng ATH hiện hành. README được viết lại bằng tiếng Việt; LICENSE Apache 2.0 được giữ và NOTICE ghi nguồn gốc cùng thay đổi. Không sửa lịch sử Git hoặc xóa trạng thái tài khoản.

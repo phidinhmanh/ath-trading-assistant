@@ -1,4 +1,5 @@
 import unittest
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -6,6 +7,21 @@ import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_environment_selection_defaults_overrides_and_conflicts(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(bot.resolve_environment(None), "demo")
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "live"}):
+            self.assertEqual(bot.resolve_environment(None), "live")
+            self.assertEqual(bot.resolve_environment("demo"), "demo")
+            self.assertEqual(bot.resolve_environment(None, demo_trading=True), "demo")
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "invalid"}):
+            with self.assertRaises(ValueError):
+                bot.resolve_environment(None)
+        for environment, flags in (("live", {"demo_trading": True}),
+                                   ("demo", {"portfolio_margin": True})):
+            with self.assertRaises(ValueError):
+                bot.resolve_environment(environment, **flags)
+
     async def test_position_read_failure_is_not_reported_as_flat(self):
         exchange = SimpleNamespace(fetch_positions=lambda: (_ for _ in ()).throw(RuntimeError("offline")))
         with patch.object(bot, "client", exchange):

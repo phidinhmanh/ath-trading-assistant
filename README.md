@@ -19,6 +19,10 @@ Copy-Item .env.example .env
 
 Điền token, Owner User ID và Owner Chat ID trong `.env`. Dùng khóa Demo cho `BINANCE_TESTNET_API_KEY` / `BINANCE_TESTNET_API_SECRET`; khóa Portfolio Margin Live dùng `BINANCE_API_KEY` / `BINANCE_API_SECRET`. Không commit `.env`, cơ sở dữ liệu hoặc log tài khoản.
 
+Chọn môi trường trong `.env`: `ATH_ENVIRONMENT=demo` hoặc `ATH_ENVIRONMENT=live`. Mặc định là `demo`; cả hai lựa chọn đều chỉ đọc. Live ở đây là **Portfolio Margin USDⓈ-M**, không phải tài khoản Futures thông thường. Thiếu khóa Live sẽ dừng, không chuyển sang Demo. Chọn môi trường không tự bật quyền giao dịch.
+
+`python bot.py --environment demo` hoặc `python bot.py --environment live` ghi đè lựa chọn trong `.env`. Các cờ cũ `--portfolio-margin` và `--demo-trading` vẫn chọn môi trường tương ứng và được ưu tiên hơn biến env. Kết hợp `--environment` trái với cờ chế độ sẽ bị từ chối. Muốn đổi môi trường phải dừng và chạy lại bot; không đổi qua Telegram khi đang chạy.
+
 ## Chạy
 
 ```powershell
@@ -52,6 +56,8 @@ docker run -d --name ath-demo-read --init --env-file .env --mount source=ath-dem
 docker logs -f ath-demo-read
 docker stop --time 30 ath-demo-read
 ```
+
+Docker cũng đọc `ATH_ENVIRONMENT` từ `--env-file`. Có thể ghi đè bằng `-e ATH_ENVIRONMENT=live` trước tên image, hoặc truyền `--environment live` sau tên image. Dùng volume dữ liệu và credentials riêng cho mỗi môi trường.
 
 Dừng bot chạy trực tiếp trên máy nếu dùng cùng Telegram token trước khi chạy container. Chỉ chạy một poller cho mỗi token. Không nhân bản executor. Các container ATH trên cùng Docker Engine phải dùng chung volume `ath-executor-locks`; mỗi môi trường/tài khoản dùng volume `/data` riêng. Khóa container không phối hợp với khóa của bot chạy ngoài Docker hoặc trên máy khác. Thư mục `/data` giữ SQLite sau khi thay container; sao lưu volume trước khi xóa. Bind mount thay named volume cần cho UID `10001` quyền ghi.
 
