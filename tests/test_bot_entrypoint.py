@@ -1,5 +1,7 @@
 import unittest
 import os
+from tempfile import TemporaryDirectory
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -7,6 +9,41 @@ import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_adpot_persists_lifecycle_and_risk_through_real_monitor(self):
+        from ath.live.config import Config
+        from ath.live.metrics import evaluate
+        from ath.live.service import Monitor
+        from ath.live.store import Store
+        from ath.live.telegram import TelegramMonitoring
+        with TemporaryDirectory() as root:
+            monitor = Monitor(Store(root), Config())
+            row = dict(symbol="BTCUSDT", side="LONG", mode="BOTH",
+                       quantity="0.002", pnl="10", mark="50000")
+            snapshot = dict(at=100000, positions={"BTCUSDT:LONG": row}, orders=[],
+                            account={}, cm=False, candles={}, fills={}, errors={})
+            monitor.apply(snapshot)
+            original_id = monitor.read_status()[1]["BTCUSDT:LONG"]["id"]
+            reply = AsyncMock()
+            update = SimpleNamespace(message=SimpleNamespace(
+                text="/adpot BTCUSDT BUY 20", reply_text=reply),
+                effective_user=SimpleNamespace(id=123))
+            handler = SimpleNamespace(monitor=monitor)
+            context = SimpleNamespace(args=["BTCUSDT", "BUY", "20"])
+            with patch("ath.live.telegram.now_ms", return_value=100000):
+                await TelegramMonitoring.command(handler, update, context)
+            self.assertIn("Đã tiếp quản", reply.call_args.args[0])
+            restored = Monitor(Store(root), Config()).read_status()[1]["BTCUSDT:LONG"]
+            self.assertTrue(restored["adopted"])
+            self.assertEqual(restored["id"], original_id)
+            self.assertEqual(Decimal(restored["risk"]), Decimal(20))
+            self.assertEqual(evaluate(restored, snapshot, Config())["r"], Decimal("0.5"))
+            # An expired observation cannot overwrite the persisted baseline.
+            with patch("ath.live.telegram.now_ms", return_value=300000):
+                await TelegramMonitoring.command(handler, update,
+                    SimpleNamespace(args=["BTCUSDT", "BUY", "99"]))
+            self.assertIn("chưa được đối soát", reply.call_args.args[0])
+            self.assertEqual(Decimal(monitor.read_status()[1]["BTCUSDT:LONG"]["risk"]), Decimal(20))
+
     async def test_adopt_alias_and_buy_sell_reach_monitor_with_internal_side(self):
         from ath.live.telegram import TelegramMonitoring
         monitor = Mock()
