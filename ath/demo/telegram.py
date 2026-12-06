@@ -11,6 +11,7 @@ from telegram.ext import Application, ApplicationHandlerStop, CommandHandler, Ty
 
 from ath.live.adapters import SourceError
 from ath.command_menu import register_command_menu
+from ath.diagnostics import log_failure
 from ath.live.config import Config
 from ath.live.service import Monitor
 from ath.live.telegram import TelegramMonitoring
@@ -180,7 +181,7 @@ def run(config_path: Path, monitor_path: Path, state: Path):
                                             + monitoring.status(*execution.monitor.read_status()))
 
         async def report_error(update, context):
-            LOG.error("Demo Telegram handler error: %s", type(context.error).__name__)
+            log_failure(LOG, context.error, operation="demo_telegram_handler", environment="demo")
 
         app = (Application.builder().token(token).post_init(start)
                .post_stop(monitoring.stop).post_shutdown(monitoring.stop).build())

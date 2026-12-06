@@ -82,6 +82,8 @@ Chạy đồng thời Live và Demo phải dùng hai token Telegram riêng (`TEL
 
 ## Kiểm thử và giới hạn
 
+Lỗi trong handler được ghi dưới dạng `ATH failure` với thao tác, môi trường, loại lỗi, thông báo sàn, host/path, nguyên nhân lồng nhau và vị trí code. `http_status_hint` chỉ là gợi ý trích từ exception nếu SDK không cung cấp status trực tiếp; `null` nghĩa là chưa biết. Log loại query URL và che credentials, không ghi request headers hoặc toàn bộ update Telegram. Phản hồi cho người dùng vẫn ngắn gọn; xem log server để chẩn đoán 451/403/5xx, DNS hoặc timeout. Cần deploy/restart phiên bản mới để có log này.
+
 ```powershell
 python -m unittest discover -s tests -v
 ```

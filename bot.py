@@ -14,6 +14,7 @@ from telegram.ext import (Application, ApplicationHandlerStop, TypeHandler,
                           CommandHandler, MessageHandler, ContextTypes, filters)
 from dotenv import load_dotenv
 from ath.command_menu import register_command_menu
+from ath.diagnostics import log_failure
 from ath.demo.protection import read_open_protection, protection_lines
 from portfolio_margin import PortfolioMarginReader, Position, positive_field
 
@@ -140,7 +141,11 @@ async def report_read_error(update: object, context: ContextTypes.DEFAULT_TYPE):
                   "Another getUpdates poller is using this Telegram token; stop the other service or replica")
         logger.error("Telegram polling Conflict: %s", reason)
         return
-    logger.error("Binance read or Telegram polling failed: %s", type(context.error).__name__)
+    operation = "telegram_polling"
+    if isinstance(update, Update) and update.message:
+        operation = (update.message.text or "telegram_update").split(maxsplit=1)[0]
+    log_failure(logger, context.error, operation=operation,
+                environment=context.application.bot_data.get("environment", "unknown"))
     if isinstance(update, Update) and update.message:
         await update.message.reply_text("Không đọc được dữ liệu Binance lúc này.")
 
@@ -286,6 +291,7 @@ def main():
 
     builder.post_init(on_start)
     application = builder.build()
+    application.bot_data["environment"] = environment
     application.add_error_handler(report_read_error)
     application.add_handler(TypeHandler(Update, require_owner), group=-1)
     if args.portfolio_margin:
