@@ -78,11 +78,13 @@ Mọi bot có `/help`, `/balance`, `/positions`, `/livepnl`. `/positions` hiển
 
 Live Monitoring thêm `/status`, `/sync`, `/adopt`, `/release`, `/risk`, `/ack`. Bot Demo Trading dùng `/market`, `/limit`, `/tp`, `/sl`, `/confirm`, `/order`; xem `/help` của đúng bot để có cú pháp hiện hành. `ACCEPTED` không có nghĩa `FILLED`; lệnh `UNKNOWN` không tự gửi lại. Bot chỉ đọc từ chối lệnh giao dịch.
 
-`/adopt BTCUSDT BUY 20` tiếp quản vị thế BUY đã được đối soát và ghi InitialRisk 20 USDT; SELL cũng được nhận, tương thích LONG/SHORT. `/adpot` được nhận như bí danh sửa lỗi gõ. Demo chỉ đọc mặc định chưa có Monitoring: các lệnh này trả thông báo chưa bật Monitoring cùng hướng dẫn chạy đúng chế độ, không trả `/help` chung và không tự bật thực thi.
+`/adopt BTCUSDT BUY 20` tiếp quản vị thế BUY đã được đối soát và ghi InitialRisk 20 USDT; SELL cũng được nhận, tương thích LONG/SHORT. `/adpot` và `/adpto` được nhận như bí danh sửa lỗi gõ. Demo chỉ đọc mặc định chưa có Monitoring: các lệnh này trả thông báo chưa bật Monitoring cùng hướng dẫn chạy đúng chế độ, không trả `/help` chung và không tự bật thực thi.
 
 Chạy đồng thời Live và Demo phải dùng hai token Telegram riêng (`TELEGRAM_BOT_TOKEN` và `TELEGRAM_DEMO_BOT_TOKEN`). Demo không fallback sang Live. Có khóa executor theo phạm vi; không chạy hai poller cùng token.
 
 ## Kiểm thử và giới hạn
+
+`/help` hiển thị trạng thái Monitoring và mã Build (fingerprint của bot.py); startup log cũng ghi Build, môi trường và tên bot để phát hiện service chạy nhầm phiên bản hoặc nhầm bot. Nếu `/adopt` trả help không có mã Build thì cần kiểm tra lại deployment, không chỉ restart image cũ.
 
 Lỗi trong handler được ghi dưới dạng `ATH failure` với thao tác, môi trường, loại lỗi, thông báo sàn, host/path, nguyên nhân lồng nhau và vị trí code. `http_status_hint` chỉ là gợi ý trích từ exception nếu SDK không cung cấp status trực tiếp; `null` nghĩa là chưa biết. Log loại query URL và che credentials, không ghi request headers hoặc toàn bộ update Telegram. Phản hồi cho người dùng vẫn ngắn gọn; xem log server để chẩn đoán 451/403/5xx, DNS hoặc timeout. Cần deploy/restart phiên bản mới để có log này.
 

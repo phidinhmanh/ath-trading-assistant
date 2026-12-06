@@ -174,8 +174,16 @@ def read_help(mode, *, monitoring=False):
             "/risk BTCUSDT LONG 20 — Ghi mức rủi ro ban đầu (USDT)",
             "/ack ALERT_ID — Xác nhận đã xem cảnh báo",
         ))
-    lines.extend(("", "/help — Mở lại hướng dẫn"))
+    lines.extend(("", f"Monitoring: {'đã bật' if monitoring else 'chưa bật'}",
+                  f"Build: {build_id()}", "/help — Mở lại hướng dẫn"))
     return "\n".join(lines)
+
+
+def build_id():
+    from hashlib import sha256
+    from pathlib import Path
+    # Source fingerprint remains usable when the platform supplies no commit SHA.
+    return sha256(Path(__file__).read_bytes()).hexdigest()[:12]
 
 
 async def trading_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -296,6 +304,8 @@ def main():
     menu_names = []
 
     async def on_start(app):
+        logger.info("ATH startup: build=%s environment=%s monitoring=%s bot=@%s",
+                    build_id(), environment, bool(monitoring), app.bot.username)
         await register_command_menu(app.bot, int(os.environ["TELEGRAM_OWNER_CHAT_ID"]), menu_names)
         if monitoring:
             await monitoring.start(app)
@@ -353,11 +363,11 @@ def main():
     if monitoring:
         commands += tuple((name, monitoring.command)
                           for name in ("status", "sync", "adopt", "release", "risk", "ack"))
-        application.add_handler(CommandHandler("adpot", monitoring.command,
+        application.add_handler(CommandHandler(("adpot", "adpto"), monitoring.command,
                                               filters=filters.UpdateType.MESSAGE))
     else:
         application.add_handler(CommandHandler(
-            ("status", "sync", "adopt", "adpot", "release", "risk", "ack"),
+            ("status", "sync", "adopt", "adpot", "adpto", "release", "risk", "ack"),
             monitoring_unavailable, filters=filters.UpdateType.MESSAGE,
         ))
     for command, handler in (("start", help_handler), ("help", help_handler), *commands):

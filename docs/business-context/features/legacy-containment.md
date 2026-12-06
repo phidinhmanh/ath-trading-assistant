@@ -24,6 +24,8 @@ Binance Futures Demo dùng enable_demo_trading(True) trong CCXT. /balance trả 
 
 ## Cấu hình môi trường ATH — 2026-12-06
 
+Alias bổ sung: `/adpto` cũng chuyển vào `/adopt` giống `/adpot`. Kiểm thử đăng ký handler tại main bảo đảm cả ba lệnh được xử lý trước fallback help; chưa bật Monitor vẫn trả lý do cụ thể, không tiếp quản giả.
+
 Adopt routing update — Approved by: user, in-session, 2026-12-06. Khi chưa bật Monitoring, /adopt và bí danh /adpot báo rõ không khả dụng thay vì rơi vào help. Các lệnh /adopt, /release, /risk trong Monitor nhận BUY/SELL và LONG/SHORT, chuẩn hóa nội bộ LONG/SHORT. Không tự bật giám sát hoặc đường ghi giao dịch. Kiểm chứng tests/test_bot_entrypoint.py: alias và chiều được chuyển đúng vào mutate_position; chế độ không Monitor trả lý do cụ thể.
 
 Chẩn đoán lỗi — Approved by: user, in-session, 2026-12-06. Handler ghi log chi tiết đã che credentials: tên thao tác (không kèm tham số), môi trường, loại lỗi, thông báo, endpoint không query, status gợi ý, causes và code frames không locals. Không thay đổi quyền hoặc retry/gửi lệnh. tests/test_diagnostics.py kiểm chứng thông báo restricted-location còn đọc được trong khi key, token, signature bị che. Không thể khẳng định HTTP status nếu exception không có dữ liệu; không ghi response tài khoản hoặc request headers để chẩn đoán.

@@ -79,7 +79,7 @@ class TelegramMonitoring:
     async def command(self, update, context):
         message = update.message
         command = message.text.split()[0].split("@")[0].lower()
-        if command == "/adpot":
+        if command in {"/adpot", "/adpto"}:
             command = "/adopt"
         args = context.args
         try:

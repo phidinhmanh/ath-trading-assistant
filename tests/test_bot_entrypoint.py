@@ -9,6 +9,28 @@ import bot
 
 
 class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_demo_registers_adopt_aliases_before_help_fallback(self):
+        from telegram.ext import CommandHandler, MessageHandler
+        app = Mock()
+        app.bot_data = {}
+        builder = Mock()
+        builder.token.return_value = builder
+        builder.post_init.return_value = builder
+        builder.build.return_value = app
+        with patch.dict(os.environ, {"ATH_ENVIRONMENT": "demo", "TELEGRAM_DEMO_BOT_TOKEN": "demo-token",
+                                    "TELEGRAM_OWNER_USER_ID": "123", "TELEGRAM_OWNER_CHAT_ID": "123"}, clear=True), \
+             patch("sys.argv", ["bot.py"]), \
+             patch.object(bot.Application, "builder", return_value=builder), \
+             patch.object(bot, "get_binance_client"):
+            bot.main()
+        handlers = [call.args[0] for call in app.add_handler.call_args_list]
+        fallback = next(i for i, h in enumerate(handlers) if isinstance(h, MessageHandler))
+        for command in ("adopt", "adpot", "adpto"):
+            index, handler = next((i, h) for i, h in enumerate(handlers)
+                                  if isinstance(h, CommandHandler) and command in h.commands)
+            self.assertLess(index, fallback)
+            self.assertIs(handler.callback, bot.monitoring_unavailable)
+
     async def test_adpot_persists_lifecycle_and_risk_through_real_monitor(self):
         from ath.live.config import Config
         from ath.live.metrics import evaluate
@@ -49,7 +71,8 @@ class ReadOnlyEntryTests(unittest.IsolatedAsyncioTestCase):
         monitor = Mock()
         monitor.mutate_position.return_value = {"id": 7, "adopted": True, "risk": "20"}
         handler = SimpleNamespace(monitor=monitor)
-        for command, public, internal in (("adopt", "BUY", "LONG"), ("adpot", "SELL", "SHORT")):
+        for command, public, internal in (("adopt", "BUY", "LONG"), ("adpot", "SELL", "SHORT"),
+                                          ("adpto", "BUY", "LONG")):
             message = SimpleNamespace(text=f"/{command} BTCUSDT {public} 20", reply_text=AsyncMock())
             update = SimpleNamespace(message=message, effective_user=SimpleNamespace(id=123))
             await TelegramMonitoring.command(handler, update,

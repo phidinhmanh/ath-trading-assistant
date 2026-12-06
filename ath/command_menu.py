@@ -16,6 +16,7 @@ DESCRIPTIONS = {
     "sync": "Đối soát ngay",
     "adopt": "Tiếp quản vị thế",
     "adpot": "Tiếp quản vị thế (bí danh adopt)",
+    "adpto": "Tiếp quản vị thế (bí danh adopt)",
     "release": "Bỏ quyền tiếp quản vị thế",
     "risk": "Ghi mức rủi ro ban đầu",
     "ack": "Xác nhận đã xem cảnh báo",
