@@ -194,7 +194,16 @@ Mỗi feature có dependency, quy tắc, câu hỏi, bất biến và case truy 
 - Test cases: TC-ATH-001-F, TC-ATH-002-N, TC-ATH-004-F, TC-ATH-007-F là ca nền tảng cần bao phủ. Cần bổ sung nghiệm thu từng loại lệnh khi đặc tả được chốt.
 - Implementation evidence: Đã triển khai adapter Demo, Order Manager và lệnh Telegram. Test giả và smoke đọc Demo đạt; chưa đặt lệnh Demo thật.
 
-## Trình tự dependency
+## F-18 — Advanced Position Intelligence
+
+- Status: implemented-for-demo-research; chưa được duyệt làm policy vận hành.
+- Approved by: user, in-session, 2026-12-06.
+- Business rules: BR-INTEL-001; [chiến lược và hợp đồng](strategies/ADVANCED-POSITION-INTELLIGENCE.md).
+- Dependencies: Position Manager, lifecycle reconciliation, market data và SQLite hiện có; không phụ thuộc quyền đặt lệnh.
+- Implementation evidence: ATR đa khung, CUSUM, DC, ER; /intel và replay v2; state/events riêng, cap read và baseline parity.
+- Test evidence: [87 tests và smoke Demo GET](testing/INTELLIGENCE-P0.md); dataset INSUFFICIENT_DATA, chưa phát research alert hoặc gọi executor.
+
+## Trình tự dependency hiện hành
 
 F-01 + F-09 + F-10 → F-02 → F-03 → F-04 → F-05 → F-06 → F-07. F-08 là hoàn thiện nhánh lỗi của hợp đồng storage/execution, không phải điều kiện chờ xây storage. F-11 gồm risk gate tối thiểu có ngay trong F-03, rồi mở rộng sau F-04; không để exit vận hành trước kiểm rủi ro. F-12/F-13/F-14 theo dependency riêng, F-15 sau dữ liệu audit/giá đủ chất lượng; F-16 là cổng đánh giá, không tự cho phép Live.
 

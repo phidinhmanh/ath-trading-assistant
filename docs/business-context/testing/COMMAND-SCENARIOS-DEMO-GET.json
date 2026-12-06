@@ -1,0 +1,201 @@
+{
+  "mode": "real-demo-get/local-telegram-dispatch",
+  "generated_at": "2026-12-06T03:46:10.964831+00:00",
+  "cases": [
+    {
+      "id": "CMD_START",
+      "command": "/start",
+      "status": "PASS",
+      "duration_ms": 0.87
+    },
+    {
+      "id": "CMD_HELP",
+      "command": "/help",
+      "status": "PASS",
+      "duration_ms": 0.82
+    },
+    {
+      "id": "AUTH_NON_OWNER",
+      "command": "/status",
+      "status": "PASS",
+      "duration_ms": 0.15
+    },
+    {
+      "id": "AUTH_GROUP",
+      "command": "/status",
+      "status": "PASS",
+      "duration_ms": 0.17
+    },
+    {
+      "id": "CMD_SYNC",
+      "command": "/sync",
+      "status": "PASS",
+      "duration_ms": 2323.63
+    },
+    {
+      "id": "CMD_BALANCE",
+      "command": "/balance",
+      "status": "PASS",
+      "duration_ms": 2435.46
+    },
+    {
+      "id": "CMD_POSITIONS",
+      "command": "/positions",
+      "status": "PASS",
+      "duration_ms": 889.81
+    },
+    {
+      "id": "CMD_PNL",
+      "command": "/livepnl",
+      "status": "PASS",
+      "duration_ms": 101.76
+    },
+    {
+      "id": "CMD_PRICE_FUTURES",
+      "command": "/get_current_price",
+      "status": "PASS",
+      "duration_ms": 100.73
+    },
+    {
+      "id": "CMD_ADOPT",
+      "command": "/adopt",
+      "status": "PASS",
+      "duration_ms": 5.03
+    },
+    {
+      "id": "CMD_ADPOT",
+      "command": "/adpot",
+      "status": "PASS",
+      "duration_ms": 5.27
+    },
+    {
+      "id": "CMD_ADPTO",
+      "command": "/adpto",
+      "status": "PASS",
+      "duration_ms": 4.81
+    },
+    {
+      "id": "CMD_STATUS",
+      "command": "/status",
+      "status": "PASS",
+      "duration_ms": 3.04
+    },
+    {
+      "id": "CMD_INTEL_SIDE",
+      "command": "/intel",
+      "status": "PASS",
+      "duration_ms": 1.61
+    },
+    {
+      "id": "CMD_INTEL_AUTO",
+      "command": "/intel",
+      "status": "PASS",
+      "duration_ms": 1.8
+    },
+    {
+      "id": "CMD_RISK",
+      "command": "/risk",
+      "status": "PASS",
+      "duration_ms": 3.92
+    },
+    {
+      "id": "CMD_RELEASE",
+      "command": "/release",
+      "status": "PASS",
+      "duration_ms": 4.92
+    },
+    {
+      "id": "RISK_AFTER_RELEASE",
+      "command": "/risk",
+      "status": "PASS",
+      "duration_ms": 1.84
+    },
+    {
+      "id": "INTEL_INVALID_SIDE",
+      "command": "/intel",
+      "status": "PASS",
+      "duration_ms": 0.31
+    },
+    {
+      "id": "ADOPT_INVALID_RISK",
+      "command": "/adopt",
+      "status": "PASS",
+      "duration_ms": 0.29
+    },
+    {
+      "id": "INTEL_UNKNOWN_POSITION",
+      "command": "/intel",
+      "status": "PASS",
+      "duration_ms": 0.74
+    },
+    {
+      "id": "READOPT_BEFORE_RESTART",
+      "command": "/adopt",
+      "status": "PASS",
+      "duration_ms": 3.79
+    },
+    {
+      "id": "SYNC_AFTER_MONITOR_RESTART",
+      "command": "/sync",
+      "status": "PASS",
+      "duration_ms": 1887.41
+    },
+    {
+      "id": "CMD_INTEL_AFTER_WARMUP",
+      "command": "/intel",
+      "status": "PASS",
+      "duration_ms": 1.85
+    },
+    {
+      "id": "CMD_ACK_UNKNOWN",
+      "command": "/ack",
+      "status": "PASS",
+      "duration_ms": 1.23
+    },
+    {
+      "id": "READ_ONLY_MARKET",
+      "command": "/market",
+      "status": "PASS",
+      "duration_ms": 0.29
+    },
+    {
+      "id": "READ_ONLY_LIMIT",
+      "command": "/limit",
+      "status": "PASS",
+      "duration_ms": 0.24
+    },
+    {
+      "id": "READ_ONLY_TP",
+      "command": "/tp",
+      "status": "PASS",
+      "duration_ms": 0.22
+    },
+    {
+      "id": "READ_ONLY_SL",
+      "command": "/sl",
+      "status": "PASS",
+      "duration_ms": 0.21
+    },
+    {
+      "id": "READ_ONLY_CONFIRM",
+      "command": "/confirm",
+      "status": "PASS",
+      "duration_ms": 0.21
+    },
+    {
+      "id": "READ_ONLY_ORDER",
+      "command": "/order",
+      "status": "PASS",
+      "duration_ms": 0.21
+    },
+    {
+      "id": "NO_WRITES_NO_POLLING",
+      "status": "PASS"
+    }
+  ],
+  "pass_count": 32,
+  "fail_count": 0,
+  "blocked_count": 0,
+  "telegram_end_to_end": "NOT_RUN",
+  "exchange_writes": 0
+}

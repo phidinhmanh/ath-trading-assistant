@@ -1,5 +1,11 @@
 # Bàn giao hiện tại
 
+## Cập nhật mới nhất — Intelligence P0, 2026-12-06
+
+Đã triển khai BR-INTEL-001 và /intel, chỉ nghiên cứu trên Demo. [Hợp đồng/kiến trúc](strategies/ADVANCED-POSITION-INTELLIGENCE.md), [kiểm chứng](testing/INTELLIGENCE-P0.md). Research mặc định tắt; preset mới config/monitor-demo-research.json bật riêng và giữ policy alert Demo hiện tại. Snapshot research, transaction và tables tách khỏi decisions/Outbox baseline; không có cổng ghi lệnh trong module nghiên cứu.
+
+87 tests PASS sau review health/format: BUDGET_BLOCKED/DEGRADED hiện rõ, counter giữ qua restart, timestamp theo zone. Giữ thuật toán DC và historical, thêm test chống kết luận sai từ review. Smoke Demo trước đó đọc đủ năm timeframe và render /intel thành công trên SQLite tạm. Replay baseline unchanged, nhưng dataset tổng hợp INSUFFICIENT_DATA. Chưa build image, triển khai Railway hoặc kiểm thử Telegram end-to-end trong lượt này. Bước tiếp theo: review diff, triển khai một bot Demo, chọn ATH_MONITOR_CONFIG=/app/config/monitor-demo-research.json và quan sát lâu dài trước khi đề xuất tín hiệu alert mới. Không dùng dataset một nhãn làm chứng nhận hiệu quả.
+
 ## V0.3 Demo Manual Execution
 
 Đã triển khai Market, Limit, TP, SL, Confirm và Order Reconciliation qua adapter Demo riêng. Xem [quyết định và cách chạy](architecture/V0.3-DECISIONS.md). Đã kiểm tra Demo One-way và đọc thành công snapshot vị thế, lệnh thường, Algo cùng bộ lọc BTCUSDT. Chưa gửi lệnh Demo. Cần thông số cụ thể cho ca đặt thử và quan sát TP/SL sau khi đóng qua UI trước khi chuyển milestone.

@@ -1,5 +1,9 @@
 # Lộ trình ATH đề xuất — bản cập nhật
 
+## Nhánh nghiên cứu song song — 2026-12-06
+
+Advanced Position Intelligence P0 đã triển khai nghiên cứu trên Demo: ATR đa khung, CUSUM theo chiều, Directional Change và Kaufman ER. Không đổi số milestone, Risk Engine hoặc policy alert; Live giữ mặc định tắt. [Chiến lược và kiến trúc](strategies/ADVANCED-POSITION-INTELLIGENCE.md), [bằng chứng](testing/INTELLIGENCE-P0.md). Còn thiếu dataset đại diện để chứng minh cải thiện. P1 Robust MAD, Time Underwater, Adaptive Alert Scheduling và First Passage chỉ đặc tả nghiên cứu, không triển khai vận hành.
+
 - Status: proposed
 - Source: đề xuất roadmap mới người dùng cung cấp ngày 2026-12-05; chưa phê duyệt triển khai hoặc lịch.
 

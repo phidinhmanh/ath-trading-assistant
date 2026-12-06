@@ -1,0 +1,146 @@
+{
+  "dataset": "synthetic-logic-only",
+  "config_version": "demo-notify-v1",
+  "intelligence_version": "intel-p0-v1",
+  "baseline_unchanged": true,
+  "baseline_decisions_sha256": "e99282fde2b3b3aedb387599064d0cd68a0188962e852750ed07681e7e84649a",
+  "enhanced_decisions_sha256": "e99282fde2b3b3aedb387599064d0cd68a0188962e852750ed07681e7e84649a",
+  "baseline_outbox_sha256": "17c867a5860fa98f3b9ee5a30a16dc27f7e497f0fe05c76119751b63537704f3",
+  "enhanced_outbox_sha256": "17c867a5860fa98f3b9ee5a30a16dc27f7e497f0fe05c76119751b63537704f3",
+  "research_event_count": 4,
+  "research": {
+    "events": [
+      {
+        "algorithm": "dc",
+        "at": 1800060000,
+        "historical": false,
+        "id": "9145fc96326061c050a5f6791e30dd373ace6d6bd85524f224cb6e131a8fd99d",
+        "kind": "DC_FAVOURABLE_REVERSAL",
+        "lifecycle": 1,
+        "observed_at": 1800060000,
+        "regime": "TREND",
+        "side": "LONG",
+        "symbol": "BTCUSDT",
+        "version": "intel-p0-v1"
+      },
+      {
+        "algorithm": "cusum",
+        "at": 1800120000,
+        "historical": false,
+        "id": "84b2071e9c87b528fde04023c5d2e8e0c32e0b4b2e8cb6ee51cd646aec08464c",
+        "kind": "CUSUM_PRESSURE",
+        "lifecycle": 1,
+        "observed_at": 1800120000,
+        "regime": "MIXED",
+        "side": "LONG",
+        "symbol": "BTCUSDT",
+        "version": "intel-p0-v1"
+      },
+      {
+        "algorithm": "dc",
+        "at": 1800120000,
+        "historical": false,
+        "id": "98af5a61a16ff0acf9a56b73f95e8d3ea97eeef9fd5150952de96076d9465978",
+        "kind": "DC_ADVERSE_REVERSAL",
+        "lifecycle": 1,
+        "observed_at": 1800120000,
+        "regime": "MIXED",
+        "side": "LONG",
+        "symbol": "BTCUSDT",
+        "version": "intel-p0-v1"
+      },
+      {
+        "algorithm": "dc",
+        "at": 1800180000,
+        "historical": false,
+        "id": "5cbfd9752bdf4e530807c6005112554476d20b4adfa3c7fd3d1c9ff2f2f51ab8",
+        "kind": "DC_FAVOURABLE_REVERSAL",
+        "lifecycle": 1,
+        "observed_at": 1800180000,
+        "regime": "CHOP",
+        "side": "LONG",
+        "symbol": "BTCUSDT",
+        "version": "intel-p0-v1"
+      }
+    ],
+    "evaluation": {
+      "status": "INSUFFICIENT_DATA",
+      "partitioned": false,
+      "labels": 1,
+      "position_hours": 0.05,
+      "by_group": {
+        "BTCUSDT:LONG:FLAT": {
+          "position_hours": 0.016666666666666666,
+          "research_events": 0,
+          "events_per_position_hour": 0.0
+        },
+        "BTCUSDT:LONG:TREND": {
+          "position_hours": 0.016666666666666666,
+          "research_events": 1,
+          "events_per_position_hour": 60.0
+        },
+        "BTCUSDT:LONG:MIXED": {
+          "position_hours": 0.016666666666666666,
+          "research_events": 2,
+          "events_per_position_hour": 120.0
+        },
+        "BTCUSDT:LONG:CHOP": {
+          "position_hours": 0,
+          "research_events": 1,
+          "events_per_position_hour": null
+        }
+      },
+      "historical_events": 0,
+      "cusum": {
+        "recall": 1.0,
+        "matched": 1,
+        "false_positives": 0,
+        "duplicate_detections": 0,
+        "lead_time_ms": [
+          30000
+        ],
+        "raw_detection_count": 1,
+        "deduplicated_detection_count": 1,
+        "events_per_position_hour": 20.0
+      },
+      "dc": {
+        "recall": 1.0,
+        "matched": 1,
+        "false_positives": 0,
+        "duplicate_detections": 0,
+        "lead_time_ms": [
+          30000
+        ],
+        "raw_detection_count": 1,
+        "deduplicated_detection_count": 1,
+        "events_per_position_hour": 20.0
+      },
+      "union": {
+        "recall": 1.0,
+        "matched": 1,
+        "false_positives": 0,
+        "duplicate_detections": 1,
+        "lead_time_ms": [
+          30000
+        ],
+        "raw_detection_count": 2,
+        "deduplicated_detection_count": 1,
+        "events_per_position_hour": 20.0
+      },
+      "note": "Synthetic fixtures validate logic only; no operational threshold approval or forecast."
+    },
+    "api_weight": 2,
+    "apply_runtime_ms": [
+      14.758199999050703,
+      10.094699999172008,
+      11.940799999138108,
+      9.407600000486127
+    ]
+  },
+  "baseline_apply_runtime_ms": [
+    4.968499999449705,
+    3.8272000001597917,
+    3.3039999998436542,
+    4.148399999394314
+  ]
+}
