@@ -12,10 +12,30 @@ from telegram.ext import Application, CommandHandler
 from ath.demo import telegram as demo
 from ath.demo.position_view import PAGE_SIZE, position_page
 from ath.live.positions import new_position
+from ath.telegram_format import mono_entities, round_display_numbers
 from demo_command_scenarios import LocalTelegram, run_commands
 
 
 class DemoCommandDispatcherTests(unittest.IsolatedAsyncioTestCase):
+    def test_mono_spans_preserve_units_ids_and_utf16_offsets(self):
+        text = ("🧪 1000SHIBUSDT · PnL +1.25 USDT · 40.0% · Qty 1,234.567 · "
+                "22:05 · -2E-3 · /order ath-0123456789abcdef0123-sl · https://example.org/321")
+        wire = text.encode("utf-16-le")
+        rendered = [wire[e.offset * 2:(e.offset + e.length) * 2].decode("utf-16-le")
+                    for e in mono_entities(text)]
+        self.assertEqual(rendered, ["+1.25", "40.0%", "1,234.567", "22:05",
+                                    "-2E-3", "ath-0123456789abcdef0123-sl"])
+
+    def test_display_rounding_does_not_change_segment_ids_or_command_parameters(self):
+        text = ("🧪 Qty 7.157 · PnL -2.675 USDT · Giveback 40.1234%\n"
+                "Segment ID: 1.1234 · 2026-12-06 15:05:11+07:00\n"
+                "/sl ETHUSDT BUY 1377.1234")
+        self.assertEqual(round_display_numbers(text),
+                         "🧪 Qty 7.16 · PnL -2.68 USDT · Giveback 40.12%\n"
+                         "Segment ID: 1.1234 · 2026-12-06 15:05:11+07:00\n"
+                         "/sl ETHUSDT BUY 1377.1234")
+        self.assertEqual(round_display_numbers("Risk 2E+1 USDT · Qty 1,234.567"), "Risk 20 USDT · Qty 1,234.57")
+
     def test_position_page_limits_output_and_clamps_removed_last_page(self):
         positions = [new_position(dict(
             symbol=f"SYMBOL{i}USDT", side="LONG", mode="BOTH", quantity="1", pnl="1"), 1000, i)
@@ -102,6 +122,8 @@ class DemoCommandDispatcherTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(text.count("ETHUSDT"), 1)
                 self.assertLess(text.index("ETHUSDT"), text.index("BTCUSDT"))
                 self.assertIn("Tổng PnL: 1.00 USDT", text)
+                self.assertTrue(overview["entities"])
+                self.assertTrue(all(entity["type"] == "code" for entity in overview["entities"]))
                 buttons = [b for row in overview["reply_markup"]["inline_keyboard"] for b in row]
                 detail = next(b["callback_data"] for b in buttons if b["text"] == "Chi tiết ETHUSDT LONG")
                 refresh = next(b["callback_data"] for b in buttons if b["text"] == "Refresh")
@@ -122,6 +144,7 @@ class DemoCommandDispatcherTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("/positions", transport.edits[0]["text"])
             self.assertIn("Observation Started At", transport.edits[1]["text"])
             self.assertEqual(transport.edits[2]["text"], text)
+            self.assertEqual(transport.edits[2]["entities"], overview["entities"])
             self.assertTrue(all(edit["message_id"] == 4 for edit in transport.edits))
             self.assertEqual(transport.methods.count("answerCallbackQuery"), 3)
             protection.assert_called_once_with("um/algo/openAlgoOrders", 40)

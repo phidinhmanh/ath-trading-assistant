@@ -12,6 +12,8 @@ Thông báo Telegram ghi mức cảnh báo bằng tiếng Việt, vị thế li�
 
 Preview ghi rõ lệnh chưa được gửi. Ví dụ `/sl ETHUSDT BUY 1377` mới ở PENDING_CONFIRMATION sẽ không thay đổi Coverage và không dừng cảnh báo thiếu SL. Owner cần xác nhận trong 60 giây. Sau đó chỉ tính là có bảo vệ khi Monitor đọc được SL đang hoạt động.
 
+Phản hồi lệnh, màn hình inline và cảnh báo dùng định dạng mã nội tuyến của Telegram cho giá, lượng, số dư, PnL, tỷ lệ, thời gian và mã lệnh. Số đo được làm tròn tới tối đa hai chữ số sau dấu thập phân tại lớp hiển thị. Giá và lượng dùng để kiểm tra, gửi lệnh hoặc lưu audit giữ nguyên độ chính xác. Thời gian, mã lệnh, ID đoạn đo và ví dụ lệnh có thể copy giữ nguyên.
+
 ## Trade Plan
 
 ```text

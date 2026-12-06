@@ -12,6 +12,7 @@ from telegram.error import BadRequest
 from telegram.ext import Application, ApplicationHandlerStop, CallbackQueryHandler, TypeHandler
 
 from ath.live.adapters import SourceError
+from ath.telegram_format import reply_mono, edit_mono
 from ath.command_menu import install_menu_handlers, register_command_menu
 from ath.diagnostics import log_failure
 from ath.live.config import Config
@@ -138,7 +139,7 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
                 raise ApplicationHandlerStop
 
         async def help_command(update, context):
-            await update.message.reply_text(HELP)
+            await reply_mono(update.message, HELP)
 
         async def config_command(update, context):
             args = context.args
@@ -150,14 +151,14 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
                     requested = None if args[1].lower() == "reset" else args[1]
                     value, source = await asyncio.to_thread(execution.set_entry_limit, requested, owner, chat)
                 else:
-                    await update.message.reply_text(usage)
+                    await reply_mono(update.message, usage)
                     return
                 origin = "Telegram" if source == "telegram" else "cấu hình khởi động"
-                await update.message.reply_text(f"DEMO · max_notional: {value} USDT/lệnh mở ({origin})\n{usage}")
+                await reply_mono(update.message, f"DEMO · max_notional: {value} USDT/lệnh mở ({origin})\n{usage}")
             except Rejected:
-                await update.message.reply_text("max_notional phải là số USDT dương hợp lệ. " + usage)
+                await reply_mono(update.message, "max_notional phải là số USDT dương hợp lệ. " + usage)
             except sqlite3.Error:
-                await update.message.reply_text("Không đọc hoặc lưu được cấu hình Demo. Hãy thử lại.")
+                await reply_mono(update.message, "Không đọc hoặc lưu được cấu hình Demo. Hãy thử lại.")
 
         async def execution_command(update, context):
             command = update.message.text.split()[0].split("@")[0][1:].lower()
@@ -196,20 +197,20 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
                         f"{position['quality']} | lifecycle {position['id']} | Qty {position['row']['quantity']}"
                         if position else "N/A"
                     ))
-                await update.message.reply_text(result)
+                await reply_mono(update.message, result)
             except Rejected as exc:
                 if command in {"tp", "sl"} and "Conflicting or unverified protective Algo order" in str(exc):
                     try:
                         proposed = positive(price, command)
                     except Rejected as invalid:
-                        await update.message.reply_text(str(invalid))
+                        await reply_mono(update.message, str(invalid))
                         return
                     await compare_protection(update.message, args[0].upper(), side,
                                              {command.upper(): proposed})
                     return
-                await update.message.reply_text(str(exc))
+                await reply_mono(update.message, str(exc))
             except (SourceError, sqlite3.Error, KeyError, ValueError, ArithmeticError, TypeError):
-                await update.message.reply_text("Demo chưa đối soát được hoặc tham số không hợp lệ. Kiểm tra /order hoặc Binance Demo UI.")
+                await reply_mono(update.message, "Demo chưa đối soát được hoặc tham số không hợp lệ. Kiểm tra /order hoặc Binance Demo UI.")
 
         def snapshot_fresh(status):
             return (monitoring.monitor.ready and status.get("source_ok")
@@ -241,27 +242,27 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
 
         async def edit_view(query, text, markup):
             try:
-                await query.edit_message_text(text, reply_markup=markup)
+                await edit_mono(query, text, reply_markup=markup)
             except BadRequest as exc:
                 if "message is not modified" not in str(exc).lower():
                     raise
 
         async def positions_command(update, context):
             text, markup = await render_positions()
-            await update.message.reply_text(text, reply_markup=markup)
+            await reply_mono(update.message, text, reply_markup=markup)
 
         async def compare_protection(message, symbol, side, targets):
             positions, fresh, orders = await asyncio.to_thread(read_positions_view)
             p = next((p for p in positions if p["symbol"] == symbol and p["side"] == side), None)
             if not fresh or not p or p["quality"] != "VALID":
-                await message.reply_text("Chưa xác minh được vòng đời vị thế. Mở lại /positions.")
+                await reply_mono(message, "Chưa xác minh được vòng đời vị thế. Mở lại /positions.")
                 return
-            await message.reply_text(protection_comparison(p, orders, targets))
+            await reply_mono(message, protection_comparison(p, orders, targets))
 
         async def edit_command(update, context):
             args = context.args
             if len(args) not in (3, 4) or args[1].upper() not in POSITION_SIDE:
-                await update.message.reply_text("Dùng /edit SYMBOL LONG|SHORT TP=PRICE hoặc SL=PRICE.")
+                await reply_mono(update.message, "Dùng /edit SYMBOL LONG|SHORT TP=PRICE hoặc SL=PRICE.")
                 return
             symbol, side = args[0].upper(), POSITION_SIDE[args[1].upper()]
             targets = {}
@@ -279,14 +280,14 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
                 kind = "STOP_MARKET" if name == "SL" else "TAKE_PROFIT_MARKET"
                 intent = await asyncio.to_thread(execution.preview, kind, args[0].upper(),
                                                  side, None, format(price, "f"), owner, chat)
-                await update.message.reply_text(describe(intent))
+                await reply_mono(update.message, describe(intent))
             except Rejected as exc:
                 if "Conflicting or unverified protective Algo order" in str(exc):
                     await compare_protection(update.message, symbol, side, targets)
                     return
-                await update.message.reply_text(str(exc) + "\nNếu đã có lệnh tương ứng, thay qua Binance Demo UI.")
+                await reply_mono(update.message, str(exc) + "\nNếu đã có lệnh tương ứng, thay qua Binance Demo UI.")
             except (SourceError, sqlite3.Error, KeyError, ValueError, ArithmeticError, TypeError):
-                await update.message.reply_text("Chưa xác minh được TP/SL trên Binance Demo.")
+                await reply_mono(update.message, "Chưa xác minh được TP/SL trên Binance Demo.")
 
         async def position_callback(update, context):
             query = update.callback_query
@@ -337,7 +338,7 @@ def run(config_path: Path | None, monitor_path: Path, state: Path):
             with store.transaction() as db:
                 cached = store.read(db, "account_snapshot", {})
             account = cached.get("data", {})
-            await update.message.reply_text(f"🧪 DEMO | Số dư khả dụng: {account.get('availableBalance', 'N/A')} USDT\n"
+            await reply_mono(update.message, f"🧪 DEMO | Số dư khả dụng: {account.get('availableBalance', 'N/A')} USDT\n"
                                             + monitoring.status(*execution.monitor.read_status()))
 
         async def report_error(update, context):

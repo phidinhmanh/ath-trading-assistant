@@ -41,7 +41,10 @@ class NotificationDeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.status()["status"], "SENT")
             request = opener.open.call_args.args[0]
             self.assertEqual(request.get_method(), "POST")
-            body = parse_qs(request.data.decode())["text"][0]
+            payload = parse_qs(request.data.decode())
+            body = payload["text"][0]
+            entities = json.loads(payload["entities"][0])
+            self.assertEqual([entity["type"] for entity in entities], ["code"])
             self.assertIn("Cần kiểm tra ngay · BTCUSDT LONG", body)
             self.assertIn("Chưa có Stop Loss", body)
             await deliver_once(self.app, Store(self.root.name), self.config, 123)

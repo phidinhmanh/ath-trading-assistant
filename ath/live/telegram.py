@@ -1,11 +1,11 @@
 """Owner-only Live Monitoring handlers. Authorization stays at bot ingress."""
 import asyncio
 from datetime import datetime, timedelta
-from html import escape
 from decimal import Decimal
 import sqlite3
 import time
 
+from ath.telegram_format import reply_mono
 from .alerts import claim, recover_delivery, settle
 from .watchdog import send
 from .overnight import owner_timezone
@@ -163,7 +163,7 @@ class TelegramMonitoring:
         except (ValueError, ArithmeticError) as exc:
             result = str(exc) or "Tham số không hợp lệ"
         for start in range(0, max(len(result), 1), 3900):
-            await message.reply_text(result[start:start + 3900])
+            await reply_mono(message, result[start:start + 3900])
 
     def intel(self, args):
         from .intelligence.engine import read_summary, read_health
@@ -239,5 +239,5 @@ class TelegramMonitoring:
         if (not self.monitor.ready or not p or p["quality"] != "VALID"
                 or now_ms() - status.get("at", 0) > self.monitor.config.stale * 1000
                 or quantity != Decimal(p["row"]["quantity"])):
-            return "\n🕓 <i>Chưa đối soát trạng thái giám sát</i>"
-        return "\n🔎 " + escape(position_summary(p, self.monitor.config.zone))
+            return "\n🕓 Chưa đối soát trạng thái giám sát"
+        return "\n🔎 " + position_summary(p, self.monitor.config.zone)

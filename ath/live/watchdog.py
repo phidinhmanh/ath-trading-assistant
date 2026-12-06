@@ -15,6 +15,7 @@ from uuid import uuid4
 from portfolio_margin import NoRedirect
 from ath.storage import executor_lock
 from .alerts import claim, enqueue, recover_delivery, settle
+from ath.telegram_format import mono_entities, round_display_numbers
 from .config import Config
 from .store import Store
 
@@ -77,8 +78,10 @@ class Observer:
 
 
 def send(token, chat, body):
+    body = round_display_numbers(body)
+    entities = [entity.to_dict() for entity in mono_entities(body)]
     request = Request(f"https://api.telegram.org/bot{token}/sendMessage",
-                      data=urlencode(dict(chat_id=chat, text=body)).encode())
+                      data=urlencode(dict(chat_id=chat, text=body, entities=json.dumps(entities))).encode())
     try:
         with build_opener(NoRedirect()).open(request, timeout=8) as response:
             return dict(receipt=json.load(response)["result"]["message_id"])

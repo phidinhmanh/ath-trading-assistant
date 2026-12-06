@@ -14,6 +14,7 @@ from telegram.error import Conflict
 from telegram.ext import (Application, ApplicationHandlerStop, TypeHandler,
                           CommandHandler, MessageHandler, ContextTypes, filters)
 from dotenv import load_dotenv
+from ath.telegram_format import reply_mono
 from ath.command_menu import install_menu_handlers, register_command_menu
 from ath.diagnostics import log_failure
 from ath.demo.protection import read_open_protection, protection_lines
@@ -59,9 +60,9 @@ def normalize_symbol(sym):
 
 async def positions(update: Update, context: ContextTypes.DEFAULT_TYPE, *, monitoring=None):
     rows = await get_positions()
-    title = f"📊 <b>Vị thế đang mở · {len(rows)}</b>\n<i>TESTNET · Futures Demo</i>"
+    title = f"📊 Vị thế đang mở · {len(rows)}\nTESTNET · Futures Demo"
     if not rows:
-        await update.message.reply_text(title + "\n\n📭 Không có vị thế mở.", parse_mode="HTML")
+        await reply_mono(update.message, title + "\n\n📭 Không có vị thế mở.")
         return
     algo = await asyncio.to_thread(read_open_protection, BINANCE_TESTNET_API_KEY, BINANCE_TESTNET_API_SECRET)
     chunk = title
@@ -86,48 +87,48 @@ async def positions(update: Update, context: ContextTypes.DEFAULT_TYPE, *, monit
         if monitoring:
             block += monitoring.position_suffix(position.symbol, position.side, position.quantity)
         if len(chunk) + len(block) + 2 > 3900:
-            await update.message.reply_text(chunk, parse_mode="HTML")
+            await reply_mono(update.message, chunk)
             chunk = title
         chunk += "\n\n" + block
-    await update.message.reply_text(chunk, parse_mode="HTML")
+    await reply_mono(update.message, chunk)
 
 
 async def live_pnl(update: Update, context: ContextTypes.DEFAULT_TYPE):
     pos = await get_positions()
     if not pos:
-        await update.message.reply_text("📭 No open positions.")
+        await reply_mono(update.message, "📭 No open positions.")
         return
     msg = ""
     for p in pos:
         pnl = float(p.get("unrealizedPnl", 0))
         msg += f"{normalize_symbol(p['symbol'])}: PnL {pnl:.2f} USDT\n"
-    await update.message.reply_text(f"💰 Live PnL:\n{msg}")
+    await reply_mono(update.message, f"💰 Live PnL:\n{msg}")
 
 
 async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
     bal = await get_balance()
-    await update.message.reply_text(f"💵 Wallet Balance: {bal} USDT")
+    await reply_mono(update.message, f"💵 Wallet Balance: {bal} USDT")
 
 
 async def get_current_price(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if len(context.args) != 1:
-        await update.message.reply_text("❌ Usage: /get_current_price SYMBOL (e.g., /get_current_price ETHUSDT)")
+        await reply_mono(update.message, "❌ Usage: /get_current_price SYMBOL (e.g., /get_current_price ETHUSDT)")
         return
 
     import re
     symbol_input = normalize_symbol(context.args[0])
     if not re.fullmatch(r"[A-Z0-9]{1,16}USDT", symbol_input):
-        await update.message.reply_text("Dùng symbol Futures USDT, ví dụ /get_current_price BTCUSDT")
+        await reply_mono(update.message, "Dùng symbol Futures USDT, ví dụ /get_current_price BTCUSDT")
         return
     symbol_ccxt = f"{symbol_input[:-4]}/USDT:USDT"
 
     try:
         ticker = await asyncio.to_thread(client.fetch_ticker, symbol_ccxt)
         ltp = ticker['last']
-        await update.message.reply_text(f"📈 {symbol_ccxt} = **${ltp:,.2f}**", parse_mode="Markdown")
+        await reply_mono(update.message, f"📈 {symbol_ccxt} = ${ltp:,.2f}")
     except Exception as error:
         log_failure(logger, error, operation="/get_current_price", environment="demo")
-        await update.message.reply_text("Không đọc được giá Futures Demo lúc này.")
+        await reply_mono(update.message, "Không đọc được giá Futures Demo lúc này.")
 
 
 async def require_owner(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -152,7 +153,7 @@ async def report_read_error(update: object, context: ContextTypes.DEFAULT_TYPE):
     log_failure(logger, context.error, operation=operation,
                 environment=context.application.bot_data.get("environment", "unknown"))
     if isinstance(update, Update) and update.message:
-        await update.message.reply_text("Không đọc được dữ liệu Binance lúc này.")
+        await reply_mono(update.message, "Không đọc được dữ liệu Binance lúc này.")
 
 
 def read_help(mode, *, monitoring=False):
@@ -193,22 +194,24 @@ def build_id():
 
 
 async def trading_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
+    await reply_mono(
+        update.message,
         "Lệnh chưa được gửi. Bot này đang ở chế độ chỉ đọc. "
         "Dùng bot Futures Demo Trading V0.3 để tạo bản xem trước lệnh."
     )
 
 
 async def demo_config_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("/config chỉ khả dụng trên bot Futures Demo Trading.")
+    await reply_mono(update.message, "/config chỉ khả dụng trên bot Futures Demo Trading.")
 
 
 async def legacy_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(read_help("TESTNET · Futures Demo"))
+    await reply_mono(update.message, read_help("TESTNET · Futures Demo"))
 
 
 async def monitoring_unavailable(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
+    await reply_mono(
+        update.message,
         "Bot này chưa bật Monitoring nên không thể tiếp quản vị thế. "
         "Đặt ATH_MONITORING=true và restart, hoặc chạy với --monitor. "
         "Không cần bật Demo Trading để dùng /adopt. "
@@ -378,14 +381,15 @@ def main():
         reader = PortfolioMarginReader(BINANCE_MAINNET_API_KEY, BINANCE_MAINNET_API_SECRET)
 
         async def portfolio_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
-            await update.message.reply_text(
+            await reply_mono(
+                update.message,
                 read_help("LIVE · Portfolio Margin", monitoring=monitoring is not None)
             )
 
         async def show_portfolio(update: Update, *, pnl_only=False):
             positions = await asyncio.to_thread(reader.fetch_positions)
             label = "PnL" if pnl_only else "Vị thế đang mở"
-            title = f"📊 <b>{label} · {len(positions)}</b>\n<i>LIVE · Portfolio Margin USD-M</i>"
+            title = f"📊 {label} · {len(positions)}\nLIVE · Portfolio Margin USD-M"
             blocks = [
                 f"{p.heading()}\n{p.pnl_line()}" if pnl_only else
                 p.detail() + (monitoring.position_suffix(p.symbol, p.side, p.quantity) if monitoring else "")
@@ -394,10 +398,10 @@ def main():
             chunk = title
             for block in blocks:
                 if len(chunk) + 2 + len(block) > 3900:
-                    await update.message.reply_text(chunk, parse_mode="HTML")
+                    await reply_mono(update.message, chunk)
                     chunk = title
                 chunk += "\n\n" + block
-            await update.message.reply_text(chunk, parse_mode="HTML")
+            await reply_mono(update.message, chunk)
 
         async def portfolio_positions(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await show_portfolio(update)
@@ -407,7 +411,7 @@ def main():
 
         async def portfolio_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
             balance = await asyncio.to_thread(reader.fetch_balance)
-            await update.message.reply_text(balance.detail(), parse_mode="HTML")
+            await reply_mono(update.message, balance.detail())
 
         help_handler = portfolio_help
         commands = (("balance", portfolio_balance), ("positions", portfolio_positions),
@@ -415,7 +419,7 @@ def main():
     else:
         client = get_binance_client()
         async def demo_help(update, context):
-            await update.message.reply_text(read_help("TESTNET · Futures Demo", monitoring=monitoring is not None))
+            await reply_mono(update.message, read_help("TESTNET · Futures Demo", monitoring=monitoring is not None))
         async def demo_positions(update, context):
             await positions(update, context, monitoring=monitoring)
         help_handler = demo_help

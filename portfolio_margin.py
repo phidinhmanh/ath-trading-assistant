@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hmac
 import json
-from html import escape
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -31,13 +30,13 @@ class Position:
     def heading(self):
         trend = "📈" if self.side == "LONG" else "📉"
         side = {"LONG": "BUY", "SHORT": "SELL"}.get(self.side, self.side)
-        return f"{trend} <b>{escape(self.symbol)}</b> · <b>{escape(side)}</b>"
+        return f"{trend} {self.symbol} · {side}"
 
     def pnl_line(self):
         rounded = self.unrealized_pnl.quantize(Decimal("1"))
         icon = "🟢" if rounded > 0 else "🔴" if rounded < 0 else "⚪"
         value = f"{rounded:+.0f}" if rounded else "0"
-        return f"{icon} PnL: <b>{value} USDT</b>"
+        return f"{icon} PnL: {value} USDT"
 
     def detail(self):
         def display(value, suffix=""):
@@ -52,12 +51,12 @@ class Position:
         return "\n".join((
             self.heading(),
             self.pnl_line(),
-            f"📦 Contracts: <code>{self.quantity:f}</code>  ·  Leverage: <code>{display(self.leverage, 'x')}</code>",
-            f"🎯 Entry Price: <code>{display(self.entry_price)}</code>",
-            f"📍 Mark Price: <code>{display(self.mark_price)}</code>",
-            f"💰 Position Value: <code>{value}</code>",
-            f"⚠️ Liquidation Price: <b>{display(self.liquidation_price)}</b>",
-            f"🕒 Trade Opened: <code>{opened}</code>",
+            f"📦 Contracts: {self.quantity:f}  ·  Leverage: {display(self.leverage, 'x')}",
+            f"🎯 Entry Price: {display(self.entry_price)}",
+            f"📍 Mark Price: {display(self.mark_price)}",
+            f"💰 Position Value: {value}",
+            f"⚠️ Liquidation Price: {display(self.liquidation_price)}",
+            f"🕒 Trade Opened: {opened}",
         ))
 
 
@@ -80,14 +79,14 @@ class AccountBalance:
     def detail(self):
         available = f"{self.available:.0f} USD" if self.available is not None else "N/A"
         return "\n".join((
-            "💰 <b>Số dư danh mục</b>",
-            "<i>LIVE · Portfolio Margin</i>",
+            "💰 Số dư danh mục",
+            "LIVE · Portfolio Margin",
             "",
-            f"💼 Tổng tài sản ròng: <b>{self.equity:.0f} USD</b>",
-            f"💵 Số dư khả dụng: <b>{available}</b>",
-            f"🧾 Ký quỹ ban đầu: <code>{self.initial_margin:.0f} USD</code>",
-            f"🛡️ Ký quỹ duy trì: <code>{self.maintenance_margin:.0f} USD</code>",
-            f"📋 Trạng thái: <b>{escape(self.status)}</b>",
+            f"💼 Tổng tài sản ròng: {self.equity:.0f} USD",
+            f"💵 Số dư khả dụng: {available}",
+            f"🧾 Ký quỹ ban đầu: {self.initial_margin:.0f} USD",
+            f"🛡️ Ký quỹ duy trì: {self.maintenance_margin:.0f} USD",
+            f"📋 Trạng thái: {self.status}",
         ))
 
 
